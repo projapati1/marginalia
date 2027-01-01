@@ -12,7 +12,7 @@
 <h2>2. Add it to Word on a Mac</h2>
 <ol><li>Quit Word.</li><li>Open Terminal, paste this and press Return:<pre id="mac">mkdir -p ~/Library/Containers/com.microsoft.Word/Data/Documents/wef &amp;&amp; cp ~/Downloads/marginalia-manifest.xml ~/Library/Containers/com.microsoft.Word/Data/Documents/wef/</pre><button data-copy="mac">Copy</button></li><li>Open Word and a document. Choose Home, then Add-ins, then Marginalia.</li></ol>
 <h2>2. Add it to Word on Windows</h2>
-<ol><li>Close Word.</li><li>Open Command Prompt, paste these two lines and press Enter:<pre id="win"></pre><button data-copy="win">Copy</button></li><li>Open Word and a document. Look for Marginalia on the Home tab. If it is not there, choose Home, Add-ins, More Add-ins, and look for it there.</li></ol>
+<ol><li>Close Word.</li><li>Open Command Prompt or PowerShell from the Start menu, paste this line and press Enter. It should finish by listing marginalia-manifest.xml:<pre id="win"></pre><button data-copy="win">Copy</button></li><li>Open Word and a document. Look for Marginalia on the Home tab. If it is not there, choose Home, Add-ins, More Add-ins, and look for it there.</li></ol>
 <h2>If it does not appear</h2>
 <p>Your university may block personal add-ins. Ask IT whether you may “sideload an Office add-in”, and give them the install file. They can also add it for you from the Microsoft 365 admin center.</p>
 <h2>Remove it</h2>
@@ -22,7 +22,9 @@
 import { manifest, ID } from './js/manifest.js';
 const base = new URL('./', location.href).href.split(/[?#]/)[0], $ = i => document.getElementById(i), key = 'HKCU\\Software\\Microsoft\\Office\\16.0\\Wef\\Developer';
 $('local').hidden = location.protocol === 'https:'; $('get').disabled = !/^https?:$/.test(location.protocol);
-$('win').textContent = `copy /Y "%USERPROFILE%\\Downloads\\marginalia-manifest.xml" "%APPDATA%\\marginalia-manifest.xml"\nreg add "${key}" /v "${ID}" /t REG_SZ /d "%APPDATA%\\marginalia-manifest.xml" /f`;
+// One line that works the same in Command Prompt and PowerShell: no %NAMES% and no $names, which only one of them fills in.
+const folder = n => `[Environment]::GetFolderPath('${n}')`, file = '\\marginalia-manifest.xml', saved = `(${folder('ApplicationData')}+'${file}')`;
+$('win').textContent = `powershell -NoProfile -Command "Copy-Item (${folder('UserProfile')}+'\\Downloads${file}') ${saved} -Force -ErrorAction Stop; reg add '${key}' /v '${ID}' /t REG_SZ /d ${saved} /f; Get-Item ${saved}"`;
 $('off').textContent = `reg delete "${key}" /v "${ID}" /f`;
 $('get').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([manifest(base)], { type: 'application/xml' })); a.download = 'marginalia-manifest.xml'; a.click(); };
 document.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => { await navigator.clipboard.writeText($(b.dataset.copy).textContent); b.textContent = 'Copied'; setTimeout(() => b.textContent = 'Copy', 1500); });
