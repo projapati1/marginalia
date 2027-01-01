@@ -1,7 +1,16 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>Marginalia</title>
+<script>
+// Plain old-style script on purpose: it must run even where the rest of the panel cannot.
+var margErrors = [];
+window.addEventListener('error', function (e) { var t = e.target; margErrors.push(t && (t.src || t.href) ? 'Could not load ' + (t.src || t.href) : e.message || 'Unknown error'); }, true);
+</script>
 <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+<script>
+// Answer Word straight away. If this waits for the panel's own files on a slow connection, Word gives up and says the add-in could not be started.
+var margReady = window.Office && Office.onReady ? Office.onReady() : null;
+</script>
 <link rel="stylesheet" href="style.css"></head>
 <body>
 <section id="page" hidden><header><h1>Try it here before installing</h1><p>This sample was written with mistakes in it. Edit it, or replace it with your own text. In Word, this space is your document.</p></header><article id="paper" contenteditable="true" spellcheck="false" aria-label="Text to check"></article></section>
@@ -58,5 +67,14 @@
   <div class="row"><button id="save-dict">Save words</button><button id="unignore">Bring back ignored suggestions</button></div>
 </section>
 </main>
+<script>
+(function () {
+  var box = document.getElementById('status'), old = !('noModule' in document.createElement('script'));
+  function stuck(t) { if (window.margStarted) return; box.className = 'bad'; box.textContent = t + (margErrors.length ? ' Details: ' + margErrors.slice(0, 3).join('; ') : '') + ' [' + navigator.userAgent + ']'; }
+  box.textContent = 'Starting Marginalia\u2026';
+  if (old) stuck('This copy of Word uses an old browser engine that cannot run Marginalia. Update Word under File > Account > Update Options.');
+  else setTimeout(function () { stuck('Marginalia is taking a long time to start. Check your internet connection, then close and reopen this panel.'); }, 20000);
+})();
+</script>
 <script type="module" src="js/app.js"></script>
 </body></html>

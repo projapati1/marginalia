@@ -18,7 +18,7 @@ const say = (t, bad) => { $('status').textContent = t; $('status').className = b
 const fail = e => { console.error(e); say(e.message || String(e), true); };
 
 /* ---------- Offline checker ---------- */
-let worker, seq = 0, harperOK = false;
+let worker, seq = 0, harperOK = false, harperLoading = true;
 const waiting = new Map();
 function harper(type, payload) { return new Promise((res, rej) => { const id = ++seq; waiting.set(id, [res, rej]); worker.postMessage({ id, type, payload }); }); }
 async function startHarper() {
@@ -65,7 +65,7 @@ async function checkAll(force) {
 }
 function summary() {
   const n = order.reduce((s, id) => s + (lints.get(id) || []).length, 0), w = order.reduce((s, id) => s + words(texts.get(id) || ''), 0);
-  say(`${n} suggestion${n === 1 ? '' : 's'} in ${w.toLocaleString('en-US')} words.` + (harperOK ? '' : ' The grammar engine did not load, so only the academic rules are running.') + (doc.marks ? '' : ' ' + doc.markProblem));
+  say(`${n} suggestion${n === 1 ? '' : 's'} in ${w.toLocaleString('en-US')} words.` + (harperOK ? '' : harperLoading ? ' Still loading the grammar engine, so more may appear.' : ' The grammar engine did not load, so only the academic rules are running.') + (doc.marks ? '' : ' ' + doc.markProblem));
 }
 const pending = new Set(); let timer, autoTimer; const autoIds = new Set();
 function changed(ids) {
@@ -241,13 +241,19 @@ const SAMPLE = ['Plant growth-promoting bacteria improve wheat yield under salt 
   'References', 'Rahman M, Akter S, Hossain T. 2021. Salt-tolerant rhizobacteria in coastal soils. Sample Journal of Soil Biology 12:100–110.', 'Begum N, Das P. 2018. Root colonization by Bacillus species. Sample Journal of Microbiology 4:20–31.'];
 
 async function start(inWord) {
+  window.margStarted = true;
   drawSettings(); tab('check');
   if (inWord) doc = wordAdapter(); else { document.body.classList.add('try'); $('page').hidden = false; doc = pageAdapter($('paper'), SAMPLE); }
   if (!doc.ready) return say('This version of Word is too old for Marginalia. Update Word from your Microsoft 365 account.', true);
-  say('Loading the grammar engine. The first time takes a little longer.');
-  try { await startHarper(); } catch (e) { console.error(e); }
+  // The grammar engine is a 20 MB download the first time, so show the quick checks before it arrives.
+  say('Checking your document…');
+  const engine = startHarper().catch(e => console.error(e)).then(() => { harperLoading = false; });
   await work(async () => { await checkAll(); await doc.watch({ changed, popup }); });
+  await engine;
+  while (busy) await new Promise(r => setTimeout(r, 300));
+  await work(() => checkAll(true));
 }
-if (!new URLSearchParams(location.search).has('try') && window.Office && Office.onReady) Office.onReady(i => start(!!(i && i.host === 'Word')));
-else start(false);
+if (new URLSearchParams(location.search).has('try')) start(false);
+else if (window.margReady) window.margReady.then(i => start(!!(i && i.host === 'Word')));
+else { window.margStarted = true; drawSettings(); tab('check'); say('Microsoft’s Office script did not load, so Marginalia cannot talk to Word. Your network may be blocking appsforoffice.microsoft.com.', true); }
 window.marginalia = { get lints() { return order.flatMap(i => lints.get(i) || []); }, get doc() { return doc; }, checkAll };
