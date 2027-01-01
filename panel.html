@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Marginalia</title>
+<script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+<link rel="stylesheet" href="style.css"></head>
+<body>
+<section id="page" hidden><header><h1>Try it here before installing</h1><p>This sample was written with mistakes in it. Edit it, or replace it with your own text. In Word, this space is your document.</p></header><article id="paper" contenteditable="true" spellcheck="false" aria-label="Text to check"></article></section>
+<main id="panel">
+<nav role="tablist" aria-label="Tools"><button role="tab" id="t-check" aria-controls="check" aria-selected="true">Check</button><button role="tab" id="t-rewrite" aria-controls="rewrite" aria-selected="false">Rewrite</button><button role="tab" id="t-paper" aria-controls="whole" aria-selected="false">Paper</button><button role="tab" id="t-settings" aria-controls="settings" aria-selected="false">Settings</button></nav>
+<p id="status" role="status"></p>
+
+<section id="check" role="tabpanel" aria-labelledby="t-check">
+  <div id="kinds" class="chips" role="group" aria-label="Filter suggestions"></div>
+  <div id="list"></div>
+  <div class="foot"><button id="recheck">Check whole document</button><button id="deep">Deeper check with Gemini</button><small id="deep-note"></small></div>
+</section>
+
+<section id="rewrite" role="tabpanel" aria-labelledby="t-rewrite" hidden>
+  <p>Click in a paragraph, or select several. Whole paragraphs are rewritten.</p>
+  <fieldset id="goals"><legend>Goal</legend>
+    <label><input type="radio" name="goal" value="polish" checked><b>Polish</b><span>Fix and smooth, change little</span></label>
+    <label><input type="radio" name="goal" value="shorten"><b>Shorten</b><span>To a word count</span></label>
+    <label><input type="radio" name="goal" value="paraphrase"><b>Paraphrase</b><span>Three versions. Still cite the source</span></label>
+    <label><input type="radio" name="goal" value="tone"><b>Tone and hedging</b><span>Formal, with claims matched to evidence</span></label>
+    <label><input type="radio" name="goal" value="natural"><b>Natural phrasing</b><span>Remove stiff, AI-sounding wording</span></label>
+  </fieldset>
+  <label id="target-row" hidden>Target words <input type="number" id="target" min="10" max="5000" value="250"></label>
+  <label>Anything else? <input id="note" placeholder="Keep the last sentence as it is"></label>
+  <button id="go" class="main">Rewrite with Gemini</button>
+  <div id="result"></div>
+</section>
+
+<section id="whole" role="tabpanel" aria-labelledby="t-paper" hidden>
+  <h2>On this computer</h2>
+  <button id="p-tech">Names, abbreviations and citations</button>
+  <button id="p-similar">Sentences to search for overlap</button>
+  <button id="p-ai">AI-use statement</button>
+  <h2>With Gemini</h2>
+  <button data-review="sections">Section-by-section feedback</button>
+  <button data-review="citations">Missing citations</button>
+  <button data-review="claims">Vague or unsupported claims</button>
+  <div id="report"></div>
+</section>
+
+<section id="settings" role="tabpanel" aria-labelledby="t-settings" hidden>
+  <label>Document type <select id="doc"><option value="article">Research article</option><option value="review">Review article</option><option value="grant">Grant proposal</option><option value="reply">Reply to reviewers</option></select></label>
+  <label class="tick"><input type="checkbox" id="track"> Record fixes as tracked changes</label>
+  <h2>Gemini</h2>
+  <p>Get a key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. It is saved only on this computer. Without one, everything marked “with Gemini” stays off.</p>
+  <label>API key <input type="password" id="key" autocomplete="off" spellcheck="false"></label>
+  <label>This key is <select id="plan"><option value="free">Free</option><option value="paid">Paid (billing turned on)</option></select></label>
+  <p id="plan-note"></p>
+  <div class="row"><button id="save-key">Save and test key</button><button id="drop-key">Remove key</button></div>
+  <label id="model-row" hidden>Model <select id="model"></select></label>
+  <label class="tick"><input type="checkbox" id="auto"> Also check each finished paragraph with Gemini</label>
+  <h2>My dictionary</h2>
+  <label>Words never to flag, one per line <textarea id="dict" rows="5" spellcheck="false"></textarea></label>
+  <div class="row"><button id="save-dict">Save words</button><button id="unignore">Bring back ignored suggestions</button></div>
+</section>
+</main>
+<script type="module" src="js/app.js"></script>
+</body></html>

@@ -1,0 +1,40 @@
+# Marginalia
+
+A personal writing assistant for academic work in Microsoft Word (Mac and Windows).
+
+## Set up
+
+**Put it online (once).** Word can only load an add-in from a web address. This holds the program only, never your documents or your Gemini key.
+
+1. Unzip the download. Open the `marginalia` folder.
+2. On github.com choose **New repository**. Name it `marginalia`, choose **Public**, and create it.
+3. Choose **uploading an existing file**. Drag in everything *inside* the `marginalia` folder, including the subfolders. Wait for the upload to finish (about 20 MB), then choose **Commit changes**.
+4. Go to **Settings > Pages**. Under Branch choose **main**, then **Save**.
+5. After a few minutes open `https://YOUR-GITHUB-NAME.github.io/marginalia/`.
+
+**Install it (on each computer).** Follow the steps on that page.
+
+**Turn on Gemini (optional).** In the panel open **Settings**, follow the link to get a key, paste it, say whether it is free or paid, and choose **Save and test key**. Do this on each computer. On a shared computer, remove the key when you finish.
+
+## What sends text out of your computer
+
+| Feature | Where the text goes |
+|---|---|
+| Suggestions as you write | Nowhere. Checked on your computer |
+| Names, abbreviations and citations; AI-use statement | Nowhere |
+| Sentences to search for overlap | Only the phrase you click goes to Google Scholar |
+| Anything "with Gemini" | Google |
+
+With a **free** Gemini key, Google may use your text to improve its products. Use a **paid** key for unpublished papers and grants. Do not send manuscripts you are peer reviewing.
+
+## Good to know
+
+- Suggestions appear while the panel is open. Word forgets the underlines when you close the document, and they return when you open the panel again.
+- Underlines need a Microsoft 365 version of Word. Without them, everything still appears in the panel.
+- The offline checker misses some errors. Use "Deeper check with Gemini" for a fuller pass.
+- Rewrites change only the words that differ, so italics and reference-manager fields around them are left alone. Edits inside a Zotero, EndNote or Mendeley citation can break its link.
+- This does not replace Turnitin or iThenticate.
+
+## Credits
+
+Offline grammar and spelling by [Harper](https://writewithharper.com), Apache 2.0 license (in `vendor/harper`).
