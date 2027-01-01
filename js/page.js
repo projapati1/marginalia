@@ -14,6 +14,7 @@ export function pageAdapter(el, sample) {
     kind: 'page', ready: true, marks: true, markProblem: '',
     all: async () => ps().map(as),
     selected: async () => { const l = ps(), s = last ? l.filter(p => last.intersectsNode(p)) : []; return (s.length ? s : l.slice(0, 1)).map(as); },
+    selection: async () => { const p = last && ps().find(x => x.contains(last.startContainer)); return { text: last ? last.toString() : '', around: p ? p.textContent : '' }; },
     one: async ids => ids.map(id => { const p = get(id); return { id, text: p ? p.textContent : null }; }),
     apply: async (id, edits) => { const p = get(id); let t = p.textContent; for (const e of [...edits].sort((a, b) => b.start - a.start)) { if (t.slice(e.start, e.start + e.original.length) !== e.original) throw new Error('This paragraph changed since it was checked. Check again first.'); t = t.slice(0, e.start) + e.replacement + t.slice(e.start + e.original.length); } p.textContent = t; return t; },
     show: async (id, s) => { const p = get(id); if (!p) return; const i = s ? p.textContent.indexOf(s) : -1, r = i >= 0 ? range(p, i, s.length) : null; if (r) { const q = getSelection(); q.removeAllRanges(); q.addRange(r); } p.scrollIntoView({ block: 'center' }); },

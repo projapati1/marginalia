@@ -15,7 +15,7 @@ button{font:inherit;color:var(--violet);background:#fff;border:1px solid #b9aed2
 button:hover{background:var(--wash)}button:disabled{opacity:.5;cursor:default}
 button.main{background:var(--violet);color:#fff;border-color:var(--violet)}button.main:hover{background:#3a2269}
 :focus-visible{outline:2px solid var(--pink);outline-offset:2px}nav :focus-visible{outline-color:#fff;outline-offset:-4px}
-.foot button,#whole>button,#go{display:block;width:100%;margin:0 0 8px;text-align:left}#go{text-align:center}
+.foot>button,#whole>button,#go{display:block;width:100%;margin:0 0 8px;text-align:left}#go{text-align:center}
 .foot{margin-top:16px}.row{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}.chips button{min-height:30px;padding:3px 10px;border-radius:15px;font-size:13px}.chips [aria-pressed=true]{background:var(--violet);color:#fff}
 .item{padding:12px 0;border-top:1px solid var(--line)}.item:first-child{border-top:0}
@@ -29,6 +29,11 @@ fieldset{border:0;padding:0;margin:0 0 12px}legend{font-weight:600;padding:0;mar
 .text{padding:10px 12px;border:1px solid var(--line);border-radius:6px;margin:10px 0;white-space:pre-wrap;overflow-wrap:anywhere}
 del{color:var(--Spelling);background:#fdecea}ins{color:#14633a;background:#e5f5ec;text-decoration:none}
 .warn{background:#fff3d6;color:#5c4300;padding:8px 12px;border-radius:6px}
+button.link{all:unset;cursor:pointer;color:var(--violet);text-decoration:underline}button.link:focus-visible{outline:2px solid var(--pink);outline-offset:2px}
+#miss-form{border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin:0 0 8px}.warn p{color:inherit}#news{margin-bottom:12px}
+.often{font-size:12px;color:var(--soft);margin-left:6px;font-weight:400}
+table{width:100%;border-collapse:collapse;margin:0 0 8px}th,td{text-align:left;vertical-align:top;padding:6px 8px 6px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}th{font-weight:600;border-top:0}td.n,th.n{text-align:right;white-space:nowrap;padding-right:0}
+details{margin:0 0 12px}summary{cursor:pointer;color:var(--violet)}
 #page{display:none}
 @media(min-width:760px){body.try{display:grid;grid-template-columns:minmax(0,1fr) 400px;background:#e9e6f0}.try #page{display:block;overflow:auto;height:100vh;padding:28px clamp(16px,4vw,56px)}.try #panel{height:100vh;overflow:auto;margin:0;background:#fff;width:100%}}
 @media(max-width:759px){.try #page{display:block;padding:16px;background:#e9e6f0}}

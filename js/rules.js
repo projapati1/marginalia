@@ -141,12 +141,12 @@ const MANY = /\b(bacteria|strains|isolates|cultures|samples|results|findings|mec
 
 export function academicLints(text) {
   const out = [];
-  const add = (start, original, suggestions, type, message) => {
+  const add = (start, original, suggestions, type, message, group = type + ': ' + message) => {
     suggestions = suggestions.map(s => {
       const cap = /^[A-Z]/.test(original) && s && /^[a-z]/.test(s) && type !== 'Science';
       return cap ? s[0].toUpperCase() + s.slice(1) : s;
     });
-    out.push({ start, original, suggestions, type, message, source: 'rule' });
+    out.push({ start, original, suggestions, type, message, group, source: 'rule' });
   };
   for (const [re, sug, type, why, skip] of RULES) {
     re.lastIndex = 0;
@@ -160,7 +160,7 @@ export function academicLints(text) {
   for (const m of text.matchAll(MANY)) {
     // "The growth of these bacteria was" is correct, so leave phrases after a preposition alone.
     if (/\b(?:of|in|for|from|by|with|to|among|between|on|and|each|that|within|against|using)\s+(?:[\w-]+\s+){0,4}$/i.test(text.slice(Math.max(0, m.index - 60), m.index).split(/[.;,:]\s/).pop())) continue;
-    const v = m[3]; add(m.index + m[0].length - v.length, v, [plural(v)], 'Grammar', `“${m[1]}” is plural, so the verb should be too.`);
+    const v = m[3]; add(m.index + m[0].length - v.length, v, [plural(v)], 'Grammar', `“${m[1]}” is plural, so the verb should be too.`, 'Grammar: Plural subject with a singular verb');
   }
   for (const m of text.matchAll(/\b([A-Z][a-z]+) ([A-Z][a-z]{3,})\b/g))
     if (GEN.has(m[1]) && EPITHETS.includes(m[2].toLowerCase())) add(m.index, m[0], [m[1] + ' ' + m[2].toLowerCase()], 'Science', 'Species names start with a small letter.');

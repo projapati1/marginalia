@@ -15,13 +15,23 @@ var margReady = window.Office && Office.onReady ? Office.onReady() : null;
 <body>
 <section id="page" hidden><header><h1>Try it here before installing</h1><p>This sample was written with mistakes in it. Edit it, or replace it with your own text. In Word, this space is your document.</p></header><article id="paper" contenteditable="true" spellcheck="false" aria-label="Text to check"></article></section>
 <main id="panel">
-<nav role="tablist" aria-label="Tools"><button role="tab" id="t-check" aria-controls="check" aria-selected="true">Check</button><button role="tab" id="t-rewrite" aria-controls="rewrite" aria-selected="false">Rewrite</button><button role="tab" id="t-paper" aria-controls="whole" aria-selected="false">Paper</button><button role="tab" id="t-settings" aria-controls="settings" aria-selected="false">Settings</button></nav>
+<nav role="tablist" aria-label="Tools"><button role="tab" id="t-check" aria-controls="check" aria-selected="true">Check</button><button role="tab" id="t-rewrite" aria-controls="rewrite" aria-selected="false">Rewrite</button><button role="tab" id="t-paper" aria-controls="whole" aria-selected="false">Paper</button><button role="tab" id="t-habits" aria-controls="habits" aria-selected="false">Profile</button><button role="tab" id="t-settings" aria-controls="settings" aria-selected="false">Settings</button></nav>
 <p id="status" role="status"></p>
 
 <section id="check" role="tabpanel" aria-labelledby="t-check">
+  <div id="news" class="warn" hidden><p><b>New: Marginalia learns from your choices.</b> It saves the suggestions you accept, ignore or undo, with the whole sentence, in a personal profile on this computer. Nobody else gets it unless you share it. See the Profile tab.</p><div class="row"><button id="news-ok">OK</button><button id="news-off">Turn recording off</button></div></div>
   <div id="kinds" class="chips" role="group" aria-label="Filter suggestions"></div>
   <div id="list"></div>
-  <div class="foot"><button id="recheck">Check whole document</button><button id="deep">Deeper check with Gemini</button><small id="deep-note"></small></div>
+  <p id="hid" hidden><span></span> <button class="link" id="hid-see">Review</button></p>
+  <div class="foot"><button id="miss">Report a missed mistake</button>
+  <form id="miss-form" hidden>
+    <label>Wrong words <input id="miss-wrong" maxlength="200" required></label>
+    <label>Should be <input id="miss-right" maxlength="200"></label>
+    <label>Whole sentence <textarea id="miss-sentence" rows="3" maxlength="2000"></textarea></label>
+    <label class="tick"><input type="checkbox" id="miss-watch"> Flag these exact words from now on</label>
+    <div class="row"><button class="main">Save</button><button type="button" id="miss-cancel">Cancel</button></div>
+  </form>
+  <button id="recheck">Check whole document</button><button id="deep">Deeper check with Gemini</button><small id="deep-note"></small></div>
 </section>
 
 <section id="rewrite" role="tabpanel" aria-labelledby="t-rewrite" hidden>
@@ -51,6 +61,25 @@ var margReady = window.Office && Office.onReady ? Office.onReady() : null;
   <div id="report"></div>
 </section>
 
+<section id="habits" role="tabpanel" aria-labelledby="t-habits" hidden>
+  <h2>My profile</h2>
+  <p>Marginalia learns from this profile. It is kept in Word’s storage on this computer and is not sent anywhere unless you choose to share it below.</p>
+  <p class="warn">It holds whole sentences from your documents, including unpublished work. It is protected by your computer’s login, not by separate encryption, so anyone using your account could see it.</p>
+  <label class="tick"><input type="checkbox" id="record"> Record my choices as I work</label>
+  <h2>Who can use my profile</h2>
+  <p id="shared"></p>
+  <label class="tick"><input type="checkbox" id="teach"> Gemini</label>
+  <p id="teach-note"></p>
+  <details id="teach-see"><summary>See what would be sent</summary><div class="text" id="teach-text"></div></details>
+  <p><b>Claude or another AI:</b> gets nothing by itself. Choose Export feedback below, read the file, and attach it yourself.</p>
+  <div id="habits-body"></div>
+  <h2>Keep or move my profile</h2>
+  <div class="row"><button id="exp">Export feedback</button><button id="imp">Import</button><button id="wipe">Delete my profile</button></div>
+  <div id="exp-box" hidden><p class="warn">The file will contain whole sentences from your documents. Read it before you share it, and keep it out of public places such as GitHub. Your Gemini key is not included.</p><div class="row"><button class="main" id="exp-file">Save to Downloads</button><button id="exp-copy">Copy as text</button></div><small>If no file appears in Downloads, choose Copy as text and paste it into a new document or Notepad.</small></div>
+  <div id="imp-box" hidden><label>Choose an exported file <input type="file" id="imp-file" accept=".txt,text/plain"></label><label>Or paste the exported text <textarea id="imp-text" rows="3" spellcheck="false"></textarea></label><button id="imp-go">Import pasted text</button></div>
+  <div id="wipe-box" hidden><p class="warn">This deletes every saved sentence, count and check on this page. It cannot be undone. Your dictionary, settings and Gemini key stay.</p><div class="row"><button class="main" id="wipe-yes">Delete everything</button><button id="wipe-no">Keep it</button></div></div>
+</section>
+
 <section id="settings" role="tabpanel" aria-labelledby="t-settings" hidden>
   <label>Document type <select id="doc"><option value="article">Research article</option><option value="review">Review article</option><option value="grant">Grant proposal</option><option value="reply">Reply to reviewers</option></select></label>
   <label class="tick"><input type="checkbox" id="track"> Record fixes as tracked changes</label>
@@ -62,6 +91,9 @@ var margReady = window.Office && Office.onReady ? Office.onReady() : null;
   <div class="row"><button id="save-key">Save and test key</button><button id="drop-key">Remove key</button></div>
   <label id="model-row" hidden>Model <select id="model"></select></label>
   <label class="tick"><input type="checkbox" id="auto"> Also check each finished paragraph with Gemini</label>
+  <h2>Learning</h2>
+  <label class="tick"><input type="checkbox" id="adapt"> Hide types of suggestion I keep ignoring</label>
+  <label class="tick"><input type="checkbox" id="first"> Show my frequent mistakes first</label>
   <h2>My dictionary</h2>
   <label>Words never to flag, one per line <textarea id="dict" rows="5" spellcheck="false"></textarea></label>
   <div class="row"><button id="save-dict">Save words</button><button id="unignore">Bring back ignored suggestions</button></div>

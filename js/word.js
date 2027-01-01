@@ -41,6 +41,7 @@ export function wordAdapter() {
     get marks() { return marks; }, get markProblem() { return markProblem; },
     all: () => Word.run(ctx => read(ctx, ctx.document.body.paragraphs)),
     selected: () => Word.run(ctx => read(ctx, ctx.document.getSelection().paragraphs)),
+    selection: () => Word.run(async ctx => { const r = ctx.document.getSelection(), ps = r.paragraphs; r.load('text'); ps.load('items/text'); await ctx.sync(); return { text: r.text, around: ps.items.length ? ps.items[0].text : '' }; }),
     one: ids => Word.run(async ctx => { const out = []; for (const id of ids) try { out.push({ id, text: await textOf(ctx, para(ctx, id)) }); } catch { out.push({ id, text: null }); } return out; }),
 
     apply: (id, edits, track) => Word.run(async ctx => {

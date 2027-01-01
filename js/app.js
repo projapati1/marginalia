@@ -2,6 +2,7 @@ import { academicLints, dropOverlaps, fillEmpty, isScienceToken, speciesIn, DICT
 import { diff, toEdits, factCheck, words } from './diff.js';
 import { refIndex, abbreviations, citations, firstUse, searchSentences } from './paper.js';
 import * as gemini from './gemini.js';
+import * as H from './habits.js';
 import { wordAdapter } from './word.js';
 import { pageAdapter } from './page.js';
 
@@ -9,11 +10,58 @@ const $ = id => document.getElementById(id);
 const h = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
 const KINDS = ['Spelling', 'Grammar', 'Clarity', 'Tone', 'Science', 'Stock phrase'];
 const store = { get(k, d) { try { const v = localStorage.getItem('marginalia.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem('marginalia.' + k, JSON.stringify(v)); } catch {} } };
-const set = Object.assign({ doc: 'article', track: true, key: '', plan: 'free', model: '', models: [], auto: false }, store.get('settings', {}));
+const set = Object.assign({ doc: 'article', track: true, key: '', plan: 'free', model: '', models: [], auto: false, record: true, adapt: true, first: true, teach: false }, store.get('settings', {}));
 const save = () => store.set('settings', set);
 let dict = store.get('dictionary', []), ignored = new Set(store.get('ignored', []));
 let doc, order = [], filter = '', shown = 60, skipFrom = null, busy = false;
 const texts = new Map(), lints = new Map(), deep = new Map();
+/* ---------- Habits: what you accept and ignore, kept on this computer ---------- */
+// Read fresh before every change, because another Word window may have written to it.
+let rec = null, hide = new Set(), often = {};
+const loadRec = () => { const r = store.get('habits', null); return r && r.v === 1 && Array.isArray(r.events) ? r : rec || H.empty(); };
+const getSeen = () => new Set((store.get('habits.seen', '') || '').split(' ').filter(Boolean));
+const putSeen = s => store.set('habits.seen', [...s].slice(-20000).join(' '));
+const learnt = () => { hide = set.adapt ? H.hidden(rec) : new Set(); often = H.frequent(rec); };
+function keep(fn) {
+  rec = loadRec(); const out = fn(rec); H.trim(rec);
+  const put = () => { try { localStorage.setItem('marginalia.habits', JSON.stringify(rec)); return true; } catch { return false; } };
+  if (!put()) { H.trim(rec, JSON.stringify(rec).length / 2); if (!put()) console.error('The record could not be saved.'); }
+  learnt(); return out;
+}
+rec = loadRec(); learnt();
+const recentFixes = [];
+const log = e => { if (set.record) return keep(r => H.add(r, { doc: set.doc, ...e })); };
+const lintsIn = (id, s) => (lints.get(id) || []).filter(l => l.start < s.start + s.text.length && l.start + l.original.length > s.start).map(l => l.group);
+function logLint(a, l, id, text, replacement) {
+  if (!set.record) return;
+  const sentence = H.sentenceAt(text, l.start, l.original.length), base = { a, type: l.type, group: l.group, original: l.original, sentence, source: l.source };
+  if (a === 'ignore') { if (getSeen().has(H.hash(sentence))) keep(r => H.notAMistake(r, l.group)); return log(base); }
+  if (a !== 'accept') return log(base);
+  const after = H.sentenceAt(text.slice(0, l.start) + replacement + text.slice(l.start + l.original.length), l.start, replacement.length), seen = getSeen();
+  // Count the sentence as you wrote it, then mark the corrected one as already counted.
+  keep(r => H.sentences(text).filter(s => sentence.includes(s.text)).forEach(s => H.countSentence(r, seen, s.text, lintsIn(id, s))));
+  seen.add(H.hash(after)); putSeen(seen);
+  recentFixes.push({ id, before: sentence, after, event: log({ ...base, replacement }) }); if (recentFixes.length > 50) recentFixes.shift();
+}
+// A fix counts as undone when the old sentence comes back, by Ctrl+Z or by rejecting the tracked change.
+function noticeUndo(p) {
+  for (const f of [...recentFixes]) { if (f.id !== p.id || !f.before || f.before === f.after) continue;
+    if (p.text.includes(f.after)) f.there = true;
+    else if (f.there && p.text.includes(f.before)) { recentFixes.splice(recentFixes.indexOf(f), 1); if (set.record) keep(r => { const e = r.events.find(x => x.id === f.event); if (e) e.a = 'undo'; }); } }
+}
+// Counts sentences once you have left them alone for half a minute, so half-typed text is not counted.
+const touched = new Map(), counted = new Map(), IDLE = 30000;
+function countQuiet() {
+  if (!set.record || harperLoading || !doc) return;
+  const stop = skipFrom ? order.indexOf(skipFrom) : -1, ids = (stop < 0 ? order : order.slice(0, stop)).filter(id => (texts.get(id) || '').trim() && counted.get(id) !== texts.get(id) && Date.now() - (touched.get(id) || 0) > IDLE);
+  if (!ids.length) return;
+  const seen = getSeen(), n = seen.size;
+  const todo = ids.flatMap(id => { counted.set(id, texts.get(id)); return H.sentences(texts.get(id)).filter(s => /[.?!]["'”’)\]]*$/.test(s.text) && !seen.has(H.hash(s.text))).map(s => [s.text, lintsIn(id, s)]); });
+  if (!todo.length) return;
+  keep(r => todo.forEach(([s, g]) => H.countSentence(r, seen, s, g)));
+  if (seen.size > n) putSeen(seen);
+  if (!$('habits').hidden) drawHabits();
+}
 const say = (t, bad) => { $('status').textContent = t; $('status').className = bad ? 'bad' : ''; };
 const fail = e => { console.error(e); say(e.message || String(e), true); };
 
@@ -27,25 +75,29 @@ async function startHarper() {
   worker.onerror = () => { harperOK = false; for (const [, r] of waiting.values()) r(new Error('checker stopped')); waiting.clear(); };
   await harper('boot', [...DICTIONARY, ...dict]); harperOK = true;
 }
+const hiddenIn = new Map();
 const KIND = k => /Spelling|Typo/.test(k) ? 'Spelling' : /Style|Readability|Redundancy|WordChoice|Enhancement/.test(k) ? 'Clarity' : 'Grammar';
 const keyOf = l => l.type + '|' + l.original.toLowerCase();
 async function lintText(id, text) {
-  let found = academicLints(text);
+  let found = [...H.ownLints(rec, text), ...academicLints(text)];
   if (harperOK) try {
     const own = new Set(dict.map(w => w.toLowerCase()));
     for (const l of await harper('lint', text)) {
       const type = KIND(l.kind);
       if (!l.original.trim() || own.has(l.original.toLowerCase())) continue;
       if (type === 'Spelling' && isScienceToken(text, l.start, l.original)) continue;
-      found.push(fillEmpty(text, { start: l.start, original: l.original, suggestions: l.suggestions, type, message: l.message.replace(/`([^`]*)`/g, "“$1”"), source: "harper" }));
+      found.push(fillEmpty(text, { start: l.start, original: l.original, suggestions: l.suggestions, type, message: l.message.replace(/`([^`]*)`/g, "“$1”"), source: "harper", group: type === 'Spelling' ? type : type + ': ' + l.kind.replace(/([a-z])([A-Z])/g, '$1 $2') }));
     }
   } catch (e) { console.error(e); }
-  const g = (deep.get(id) || []).filter(l => text.substr(l.start, l.original.length) === l.original);
-  return dropOverlaps([...found, ...g]).filter(l => !ignored.has(keyOf(l)));
+  const g = (deep.get(id) || []).filter(l => text.substr(l.start, l.original.length) === l.original).map(l => ({ ...l, group: 'Gemini: ' + l.type }));
+  const left = [...found, ...g].filter(l => !ignored.has(keyOf(l))), show = left.filter(l => !hide.has(l.group));
+  hiddenIn.set(id, left.length - show.length);
+  return dropOverlaps(show);
 }
 async function check(paras, force) {
   for (const p of paras) {
     if (p.text == null) { texts.delete(p.id); lints.delete(p.id); deep.delete(p.id); order = order.filter(x => x !== p.id); continue; }
+    if (texts.get(p.id) !== p.text) { if (texts.has(p.id)) touched.set(p.id, Date.now()); noticeUndo(p); }
     if (!force && texts.get(p.id) === p.text) continue;
     texts.set(p.id, p.text);
     const i = order.indexOf(p.id), r = skipFrom ? order.indexOf(skipFrom) : -1;
@@ -86,42 +138,48 @@ async function autoDeep() {
 
 /* ---------- Suggestions ---------- */
 function draw() {
+  top5 = new Set(Object.keys(often).filter(k => often[k] >= 5).sort((a, b) => often[b] - often[a]).slice(0, 5));
   const all = order.flatMap(id => (lints.get(id) || []).map(l => ({ ...l, id })));
   const n = {}; all.forEach(l => n[l.type] = (n[l.type] || 0) + 1);
   if (filter && !n[filter]) filter = '';
   $('kinds').replaceChildren(...(all.length ? ['', ...KINDS.filter(k => n[k])] : []).map(k => { const b = h('button', { textContent: (k || 'All') + ' ' + (k ? n[k] : all.length), onclick: () => { filter = k; shown = 60; draw(); } }); b.setAttribute('aria-pressed', filter === k); return b; }));
   const list = all.filter(l => !filter || l.type === filter);
+  if (set.first) list.sort((a, b) => isOften(b) - isOften(a));   // otherwise stays in document order
+  const nh = order.reduce((s, id) => s + (lints.has(id) && hiddenIn.get(id) || 0), 0); $('hid').hidden = !nh; $('hid').firstElementChild.textContent = `${nh} hidden, because you usually ignore ${nh === 1 ? 'this type' : 'these types'}.`;
   $('list').replaceChildren(...list.slice(0, shown).map(card));
   if (list.length > shown) $('list').append(h('button', { textContent: `Show ${Math.min(60, list.length - shown)} more`, onclick: () => { shown += 60; draw(); } }));
   if (!all.length && order.length) $('list').append(h('p', { textContent: 'Nothing to fix. New problems appear here as you write.' }));
 }
+// One of your five most common types, seen at least five times.
+let top5 = new Set(); const isOften = l => top5.has(l.group) ? often[l.group] : 0;
 function card(l) {
-  const kind = h('div', { className: 'kind', textContent: l.type + (l.source === 'gemini' ? ' (Gemini)' : '') }); kind.style.color = `var(--${l.type.replace(/\W/g, '')})`;
+  const kind = h('div', { className: 'kind', textContent: l.type + (l.source === 'gemini' ? ' (Gemini)' : '') }); kind.style.color = `var(--${l.type.replace(/\W/g, '')})`; if (isOften(l)) kind.append(h('span', { className: 'often', textContent: 'Frequent for you' }));
   const t = texts.get(l.id) || '', a = Math.max(0, l.start - 28), b = l.start + l.original.length;
   const where = h('button', { className: 'find', title: 'Show in the document', onclick: () => doc.show(l.id, l.original).catch(fail) }, (a ? '…' : '') + t.slice(a, l.start), h('b', { textContent: l.original }), t.slice(b, b + 22) + (b + 22 < t.length ? '…' : ''));
   return h('div', { className: 'item' }, kind, where, h('p', { textContent: l.message }), h('div', { className: 'fixes' },
     ...l.suggestions.map(s => h('button', { className: 'fix', textContent: s, onclick: () => fix(l, s) })),
     h('button', { className: 'quiet', textContent: 'Ignore', onclick: () => ignore(l) }),
-    l.type === 'Spelling' ? h('button', { className: 'quiet', textContent: 'Add to dictionary', onclick: () => learn(l.original) }) : null));
+    l.type === 'Spelling' ? h('button', { className: 'quiet', textContent: 'Add to dictionary', onclick: () => learn(l.original, l) }) : null));
 }
 async function work(fn) { if (busy) return; busy = true; try { return await fn(); } catch (e) { fail(e); } finally { busy = false; } }
 const recheck = async id => { await check(await doc.one([id]), true); draw(); summary(); };
-const fix = (l, s) => work(async () => { await doc.apply(l.id, [{ start: l.start, original: l.original, replacement: s }], set.track); await recheck(l.id); });
-const ignore = l => work(async () => { ignored.add(keyOf(l)); store.set('ignored', [...ignored]); await recheckAllCached(); });
-const learn = w => work(async () => { dict = [...new Set([...dict, w])]; store.set('dictionary', dict); $('dict').value = dict.join('\n'); if (harperOK) await harper('words', [w]); await recheckAllCached(); });
+const fix = (l, s) => work(async () => { const before = texts.get(l.id); await doc.apply(l.id, [{ start: l.start, original: l.original, replacement: s }], set.track); logLint('accept', l, l.id, before, s); await recheck(l.id); });
+const ignore = l => work(async () => { logLint('ignore', l, l.id, texts.get(l.id)); ignored.add(keyOf(l)); store.set('ignored', [...ignored]); await recheckAllCached(); });
+const learn = (w, l) => work(async () => { if (l) logLint('dictionary', l, l.id, texts.get(l.id)); dict = [...new Set([...dict, w])]; store.set('dictionary', dict); $('dict').value = dict.join('\n'); if (harperOK) await harper('words', [w]); await recheckAllCached(); });
 const recheckAllCached = () => checkAll(true);
 // Accept or dismiss from Word's own pop-up on an underline.
 const popup = (l, yes, s) => setTimeout(() => work(async () => {
   const id = order.find(i => (lints.get(i) || []).includes(l));
   if (!id) return;
-  if (!yes) { ignored.add(keyOf(l)); store.set('ignored', [...ignored]); return recheck(id); }
+  if (!yes) { logLint('ignore', l, id, texts.get(id)); ignored.add(keyOf(l)); store.set('ignored', [...ignored]); return recheck(id); }
   const before = texts.get(id), [now] = await doc.one([id]);
   if (now.text === before) await doc.apply(id, [{ start: l.start, original: l.original, replacement: s || l.suggestions[0] }], set.track);   // Word left the text alone
+  logLint('accept', l, id, before, s || l.suggestions[0]);
   await recheck(id);
 }), 400);
 
 /* ---------- Gemini ---------- */
-const opts = x => ({ key: set.key, model: set.model, doc: set.doc, ...x });
+const opts = x => ({ key: set.key, model: set.model, doc: set.doc, style: set.teach ? H.styleNotes(rec) : '', ...x });
 function needKey() { if (set.key && set.model) return true; tab('settings'); say('Add a Gemini key first. The offline checks work without one.', true); $('key').focus(); return false; }
 const notice = () => set.plan === 'free' ? ' With a free key, Google may use what you send. Do not use it for unpublished work.' : '';
 async function runDeep(ps) {
@@ -149,20 +207,20 @@ async function doRewrite() {
     if (goal === 'shorten' && !(target > 0 && target < n)) throw new Error(`The selection has ${n} words. Choose a smaller target.`);
     say(`Sending ${n} words to Gemini.`);
     const versions = await gemini.rewrite(opts({ goal, target, note: $('note').value.trim() }), paras);
-    showRewrite(paras, versions, 0); say('Read the changes before you accept them.');
+    showRewrite(paras, versions, 0, goal); say('Read the changes before you accept them.');
   });
 }
-function showRewrite(paras, versions, k) {
+function showRewrite(paras, versions, k, goal) {
   const v = versions[k], count = a => a.reduce((s, t) => s + words(t), 0);
   const warn = paras.flatMap((p, i) => factCheck(p.text, v[i]));
-  const pick = versions.length > 1 ? h('div', { className: 'chips' }, ...versions.map((_, i) => { const b = h('button', { textContent: 'Version ' + (i + 1), onclick: () => showRewrite(paras, versions, i) }); b.setAttribute('aria-pressed', i === k); return b; })) : null;
+  const pick = versions.length > 1 ? h('div', { className: 'chips' }, ...versions.map((_, i) => { const b = h('button', { textContent: 'Version ' + (i + 1), onclick: () => showRewrite(paras, versions, i, goal) }); b.setAttribute('aria-pressed', i === k); return b; })) : null;
   const body = h('div', { className: 'text' });
   paras.forEach((p, i) => { if (i) body.append('\n\n'); diff(p.text, v[i]).forEach(d => body.append(d.type === 'same' ? d.text : h(d.type, { textContent: d.text }))); });
   $('result').replaceChildren(...[pick, h('p', { textContent: `${count(paras.map(p => p.text))} words before, ${count(v)} after.` }),
     ...warn.map(w => h('p', { className: 'warn', textContent: w })), body,
     h('div', { className: 'row' },
       h('button', { className: 'main', textContent: doc.kind === 'word' && set.track ? 'Insert as tracked changes' : 'Replace in document', onclick: () => work(async () => {
-        for (const [i, p] of paras.entries()) { const e = toEdits(p.text, v[i]); if (e.length) await doc.apply(p.id, e, set.track); }
+        for (const [i, p] of paras.entries()) { const e = toEdits(p.text, v[i]); if (e.length) { await doc.apply(p.id, e, set.track); log({ a: 'rewrite', goal, version: k + 1, of: versions.length, original: p.text.slice(0, 6000), replacement: v[i].slice(0, 6000) }); } }
         $('result').replaceChildren(); await checkAll(); say('Inserted.' + (doc.kind === 'word' && set.track ? ' Accept or reject each change under Review in Word.' : ''));
       }) }),
       h('button', { textContent: 'Copy', onclick: () => copy(v.join('\n\n')) }))].filter(Boolean));
@@ -206,14 +264,78 @@ document.querySelectorAll('[data-review]').forEach(b => b.onclick = () => { if (
   report(title, ...(notes.length ? notes.map(note) : [h('p', { textContent: 'Gemini found nothing to raise.' })])); say('These are suggestions. Check each one against your paper.');
 }); });
 
+/* ---------- Habits page ---------- */
+function drawHabits() {
+  rec = loadRec(); learnt(); drawTeach();
+  const t = H.trends(rec), fixes = H.commonFixes(rec).slice(0, 8), now = H.hidden(rec), out = [], num = x => x.toFixed(1);
+  const again = async () => { drawHabits(); await recheckAllCached(); };
+  const row = (tag, ...c) => h('tr', {}, ...c.map((x, i) => h(tag, { className: i ? 'n' : '' }, x)));
+  $('record').checked = set.record;
+  out.push(h('h2', { textContent: 'My habits' }));
+  if (!t.list.length) out.push(h('p', { textContent: t.words ? `No mistakes counted in ${t.words.toLocaleString('en-US')} words.` : 'Nothing counted yet. Sentences are counted once you have left them alone for about half a minute.' }));
+  else {
+    out.push(h('p', { textContent: `Most common in the ${t.words.toLocaleString('en-US')} words checked so far.` + (t.enough ? ' The last columns are per 1,000 words.' : ' Whether they are decreasing shows here after 300 words in each of two different weeks.') }));
+    out.push(h('table', {}, t.enough ? row('th', 'Type', 'Before', 'This week') : row('th', 'Type', 'Found'), ...t.list.slice(0, 10).map(x => t.enough ? row('td', x.group, num(x.before), num(x.thisWeek) + { down: ' ↓ fewer', up: ' ↑ more', same: ' same' }[x.change]) : row('td', x.group, String(x.total)))));
+  }
+  if (fixes.length) out.push(h('h2', { textContent: 'Fixes you make often' }), h('table', {}, row('th', 'Change', 'Times'), ...fixes.map(f => row('td', `${f.original} → ${f.replacement}`, String(f.n)))));
+  out.push(h('h2', { textContent: 'Hidden for you' }), h('p', { textContent: !set.adapt ? 'Hiding is switched off in Settings.' : now.size ? 'You turned these down at least five times and rarely accepted them.' : 'Nothing is hidden. A type is hidden after you turn down five different suggestions of it. Spelling is never hidden.' }));
+  if (set.adapt) for (const g of now) out.push(h('div', { className: 'item' }, h('p', { textContent: g }), h('button', { textContent: 'Show these again', onclick: () => work(async () => { keep(r => { r.over[g] = { since: new Date().toISOString() }; }); await again(); }) })));
+  if (rec.own.length) out.push(h('h2', { textContent: 'My own checks' }), ...rec.own.map(o => h('div', { className: 'item' }, h('p', { textContent: `${o.wrong} → ${o.right || '(delete)'}` }), h('button', { textContent: 'Stop flagging this', onclick: () => work(async () => { keep(r => { r.own = r.own.filter(x => x.wrong !== o.wrong); }); await again(); }) }))));
+  const ev = rec.events.slice(-30).reverse();
+  out.push(h('details', {}, h('summary', { textContent: `Saved records (${rec.events.length})` }), ...(rec.events.length > 30 ? [h('p', { textContent: 'The newest 30 are shown. Export to read them all.' })] : []), ...ev.map(e => h('div', { className: 'item' }, h('b', { textContent: H.actionName(e.a) }), h('p', { textContent: e.a === 'rewrite' ? e.replacement : (e.original || '') + (e.replacement != null ? ' → ' + (e.replacement || '(deleted)') : '') }), e.sentence ? h('p', { textContent: e.sentence }) : null, h('button', { className: 'quiet', textContent: 'Delete this record', onclick: ev => { keep(r => { r.events = r.events.filter(x => x.id !== e.id); }); ev.target.closest('.item').remove(); } })))));
+  const open = $('habits-body').querySelector('details'); if (open && open.open) out[out.length - 1].open = true;
+  $('habits-body').replaceChildren(...out);
+}
+const box = name => { for (const b of ['exp', 'imp', 'wipe']) $(b + '-box').hidden = b !== name || !$(b + '-box').hidden; };
+['exp', 'imp', 'wipe'].forEach(b => $(b).onclick = () => box(b));
+const today = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+const feedback = () => { rec = loadRec(); return H.toFile(rec, { dictionary: dict, ignored: [...ignored], seen: [...getSeen()] }); };
+$('exp-file').onclick = () => { const a = h('a', { href: URL.createObjectURL(new Blob(['\ufeff' + feedback()], { type: 'text/plain' })), download: `marginalia-feedback-${today()}.txt` }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); say(`Look in Downloads for ${a.download}. If it is not there, use Copy as text.`); };
+$('exp-copy').onclick = () => copy(feedback());
+const bringIn = text => work(async () => {
+  const f = H.fromFile(text.replace(/^\ufeff/, '')), n = keep(r => H.merge(r, f.rec));
+  dict = [...new Set([...dict, ...f.dictionary])]; store.set('dictionary', dict); $('dict').value = dict.join('\n'); if (harperOK && f.dictionary.length) await harper('words', f.dictionary);
+  ignored = new Set([...ignored, ...f.ignored]); store.set('ignored', [...ignored]); putSeen(new Set([...f.seen, ...getSeen()]));
+  $('imp-text').value = ''; $('imp-file').value = ''; $('imp-box').hidden = true; drawHabits(); await recheckAllCached(); say(`Imported ${n} new record${n === 1 ? '' : 's'}.`);
+});
+$('imp-file').onchange = async e => { const f = e.target.files[0]; if (f) bringIn(await f.text()); };
+$('imp-go').onclick = () => bringIn($('imp-text').value);
+$('wipe-no').onclick = () => box('');
+$('wipe-yes').onclick = () => work(async () => { rec = H.empty(); store.set('habits', rec); store.set('habits.seen', ''); learnt(); recentFixes.length = 0; order.forEach(id => counted.set(id, texts.get(id))); box(''); drawHabits(); await recheckAllCached(); say('Your profile was deleted from this computer.'); });
+function recording(on) { set.record = on; save(); store.set('news', 1); $('news').hidden = true; $('record').checked = on; say(on ? 'Recording is on. It stays in your profile on this computer.' : 'Recording is off. What was saved before is still here until you delete it.'); }
+$('record').onchange = e => recording(e.target.checked);
+$('news-ok').onclick = () => recording(true); $('news-off').onclick = () => recording(false);
+$('hid-see').onclick = () => tab('habits');
+addEventListener('storage', e => { if (e.key === 'marginalia.habits') { rec = loadRec(); learnt(); } });
+
+$('miss').onclick = async () => {
+  const f = $('miss-form'); f.hidden = false; f.reset();
+  try { const s = await doc.selection(), t = s.text.trim(), i = s.around.indexOf(t); if (t && t.length <= 200) { $('miss-wrong').value = t; $('miss-sentence').value = i < 0 ? '' : H.sentenceAt(s.around, i, t.length); } else if (t) $('miss-sentence').value = t.slice(0, 2000); } catch (e) { console.error(e); }
+  ($('miss-wrong').value ? $('miss-right') : $('miss-wrong')).focus();
+};
+$('miss-cancel').onclick = () => { $('miss-form').hidden = true; };
+$('miss-form').onsubmit = e => { e.preventDefault(); work(async () => {
+  const wrong = $('miss-wrong').value.trim(), right = $('miss-right').value.trim(), watch = $('miss-watch').checked;
+  if (!wrong) throw new Error('Type the wrong words first.');
+  if (watch && !right) throw new Error('To flag these words from now on, fill in “Should be” too.');
+  // Saved even when automatic recording is off, because you pressed Save.
+  keep(r => { H.add(r, { a: 'missed', doc: set.doc, original: wrong, replacement: right, sentence: $('miss-sentence').value.trim() }); if (watch) r.own = [...r.own.filter(x => x.wrong.toLowerCase() !== wrong.toLowerCase()), { wrong, right }]; });
+  $('miss-form').hidden = true; if (watch) await recheckAllCached(); say(watch ? 'Saved. Marginalia will flag these words from now on.' : 'Saved in your profile.');
+}); };
+
 /* ---------- Settings and start ---------- */
-const TABS = { check: 'check', rewrite: 'rewrite', paper: 'whole', settings: 'settings' };
-function tab(k) { for (const t in TABS) { $('t-' + t).setAttribute('aria-selected', t === k); $('t-' + t).tabIndex = t === k ? 0 : -1; $(TABS[t]).hidden = t !== k; } }
+const TABS = { check: 'check', rewrite: 'rewrite', paper: 'whole', habits: 'habits', settings: 'settings' };
+function tab(k) { if (k === 'habits') drawHabits();  for (const t in TABS) { $('t-' + t).setAttribute('aria-selected', t === k); $('t-' + t).tabIndex = t === k ? 0 : -1; $(TABS[t]).hidden = t !== k; } }
 Object.keys(TABS).forEach((k, i, a) => { $('t-' + k).onclick = () => tab(k); $('t-' + k).onkeydown = e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (d) { const n = a[(i + d + a.length) % a.length]; tab(n); $('t-' + n).focus(); } }; });
+const drawTeach = () => { $('teach-text').textContent = H.styleNotes(rec) || 'Nothing yet. This fills in as you accept fixes and rewrites.'; };
 function drawSettings() {
   $('doc').value = set.doc; $('track').checked = set.track; $('key').value = set.key; $('plan').value = set.plan; $('auto').checked = set.auto; $('dict').value = dict.join('\n');
   $('plan-note').textContent = set.plan === 'free' ? 'Google may use text sent with a free key to improve its products. Keep unpublished papers, grants and other people’s manuscripts out of it.' : 'Google says it does not use text sent with a paid key to improve its products. Usage is billed to your Google account.';
   $('model-row').hidden = !set.models.length; $('model').replaceChildren(...set.models.map(m => h('option', { value: m.id, textContent: m.name, selected: m.id === set.model })));
+  $('adapt').checked = set.adapt; $('first').checked = set.first; $('teach').checked = set.teach;
+  $('shared').textContent = set.teach ? 'Shared now with: Gemini.' : 'Shared now with: nobody.';
+  $('teach-note').textContent = 'Off unless you tick it. When on, each rewrite and Gemini check also sends Google your preferred wording and up to three short passages you accepted before, which may come from other documents.' + notice();
+  drawTeach();
   $('deep-note').textContent = set.key ? 'Sends your text to Google.' + notice() : 'Needs a Gemini key. Offline checks send nothing.';
 }
 $('doc').onchange = e => { set.doc = e.target.value; save(); };
@@ -221,6 +343,9 @@ $('track').onchange = e => { set.track = e.target.checked; save(); };
 $('plan').onchange = e => { set.plan = e.target.value; save(); drawSettings(); };
 $('model').onchange = e => { set.model = e.target.value; save(); };
 $('auto').onchange = e => { set.auto = e.target.checked; save(); say(set.auto ? 'Finished paragraphs will be sent to Google.' + notice() : 'Automatic Gemini checks are off.'); };
+$('adapt').onchange = e => { set.adapt = e.target.checked; save(); learnt(); work(recheckAllCached); };
+$('first').onchange = e => { set.first = e.target.checked; save(); draw(); };
+$('teach').onchange = e => { set.teach = e.target.checked; save(); drawSettings(); say(set.teach ? 'Parts of your profile will be sent to Google with each Gemini request.' + notice() : 'Your profile is not shared with any AI.'); };
 $('save-key').onclick = () => running($('save-key'), 'Testing…', async () => {
   const key = $('key').value.trim(); if (!key) throw new Error('Paste your key first.');
   const m = await gemini.listModels(key); if (!m.best) throw new Error('The key works, but no Gemini text model is available to it.');
@@ -242,7 +367,7 @@ const SAMPLE = ['Plant growth-promoting bacteria improve wheat yield under salt 
 
 async function start(inWord) {
   window.margStarted = true;
-  drawSettings(); tab('check');
+  drawSettings(); tab('check'); $('news').hidden = !set.record || !!store.get('news', 0);
   if (inWord) doc = wordAdapter(); else { document.body.classList.add('try'); $('page').hidden = false; doc = pageAdapter($('paper'), SAMPLE); }
   if (!doc.ready) return say('This version of Word is too old for Marginalia. Update Word from your Microsoft 365 account.', true);
   // The grammar engine is a 20 MB download the first time, so show the quick checks before it arrives.
@@ -252,8 +377,9 @@ async function start(inWord) {
   await engine;
   while (busy) await new Promise(r => setTimeout(r, 300));
   await work(() => checkAll(true));
+  setInterval(countQuiet, 10000);
 }
 if (new URLSearchParams(location.search).has('try')) start(false);
 else if (window.margReady) window.margReady.then(i => start(!!(i && i.host === 'Word')));
 else { window.margStarted = true; drawSettings(); tab('check'); say('Microsoft’s Office script did not load, so Marginalia cannot talk to Word. Your network may be blocking appsforoffice.microsoft.com.', true); }
-window.marginalia = { get lints() { return order.flatMap(i => lints.get(i) || []); }, get doc() { return doc; }, checkAll };
+window.marginalia = { get lints() { return order.flatMap(i => lints.get(i) || []); }, get doc() { return doc; }, checkAll, get record() { return rec; } };
