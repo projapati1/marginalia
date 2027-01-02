@@ -131,7 +131,7 @@ holistic approach => combined approach`, 'Stock phrase', 'Overused phrase, commo
   [/(\d(?:[\d.,]*\d)?)\s?secs?\b/g, ['$1 s'], 'Science', 'The symbol for second is s.'],
   [/(\d(?:[\d.,]*\d)?)\s+C\b(?![-.\w])/g, ['$1 °C'], 'Science', 'Add the degree sign.', figure],
   [/(\d(?:[\d.,]*\d)?)\s?(?:deg|degrees?) C\b/g, ['$1 °C'], 'Science', 'Use the degree sign.'],
-  [/(\d(?:[\d.,]*\d)?)(mg|kg|g|ng|µg|mL|µL|mM|µM|nM|cm|mm|nm|µm|bp|kb|kDa|rpm|min|h)\b/g, ['$1 $2'], 'Science', 'Put a space between a number and its unit.', figure],
+  [/(\d(?:[\d.,]*\d)?)(mg|kg|g|ng|µg|mL|ml|µL|mM|µM|nM|cm|mm|nm|µm|bp|kb|kDa|rpm|min|h)\b/g, ['$1 $2'], 'Science', 'Put a space between a number and its unit.', figure],
   [/(\d(?:[\d.,]*\d)?)\s+%/g, ['$1%'], 'Science', 'No space before the percent sign in American style.'],
   [/\b[Dd]ata (is|was|shows|suggests|indicates)\b/g, null, 'Grammar', 'In scientific writing, “data” is usually plural.'],
 ];
@@ -139,7 +139,7 @@ const PLURAL = { is: 'are', was: 'were', has: 'have', does: 'do' };
 const plural = v => PLURAL[v] || v.replace(/s$/, '');
 const MANY = /\b(bacteria|strains|isolates|cultures|samples|results|findings|mechanisms|cells|plants|genes|treatments|studies|experiments|observations|authors|colonies|inoculants|PGPB|PGPR)( \([A-Z]+\))? (is|was|has|does|plays|shows|suggests|indicates|demonstrates|confirms|supports|remains|increases|reduces|produces|requires|improves)\b/g;
 
-export function academicLints(text) {
+export function academicLints(text, english = 'American') {
   const out = [];
   const add = (start, original, suggestions, type, message, group = type + ': ' + message) => {
     suggestions = suggestions.map(s => {
@@ -149,6 +149,7 @@ export function academicLints(text) {
     out.push({ start, original, suggestions, type, message, group, source: 'rule' });
   };
   for (const [re, sug, type, why, skip] of RULES) {
+    if (english !== 'American' && /^American style for milliliters/.test(why)) continue;      // ml is fine elsewhere
     re.lastIndex = 0;
     for (let m; (m = re.exec(text));) {
       if (skip && skip.test(text.slice(Math.max(0, m.index - 24), m.index))) continue;
@@ -205,6 +206,7 @@ export function speciesIn(text) {
 
 export function dropOverlaps(lints) {
   const keep = [];
-  for (const l of lints) if (!keep.some(k => l.start < k.start + k.original.length && k.start < l.start + l.original.length)) keep.push(l);
+  // A remark about a whole sentence gives way to precise ones inside it.
+  for (const l of [...lints.filter(l => l.original.length <= 80), ...lints.filter(l => l.original.length > 80)]) if (!keep.some(k => l.start < k.start + k.original.length && k.start < l.start + l.original.length)) keep.push(l);
   return keep.sort((a, b) => a.start - b.start);
 }

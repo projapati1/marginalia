@@ -18,6 +18,7 @@ var margReady = window.Office && Office.onReady ? Office.onReady() : null;
 <nav role="tablist" aria-label="Tools"><button role="tab" id="t-check" aria-controls="check" aria-selected="true">Check</button><button role="tab" id="t-rewrite" aria-controls="rewrite" aria-selected="false">Rewrite</button><button role="tab" id="t-paper" aria-controls="whole" aria-selected="false">Paper</button><button role="tab" id="t-habits" aria-controls="habits" aria-selected="false">Profile</button><button role="tab" id="t-settings" aria-controls="settings" aria-selected="false">Settings</button></nav>
 <p id="status" role="status"></p>
 
+<div id="word" hidden></div>
 <section id="check" role="tabpanel" aria-labelledby="t-check">
   <div id="news" class="warn" hidden><p><b>New: Marginalia learns from your choices.</b> It saves the suggestions you accept, ignore or undo, with the whole sentence, in a personal profile on this computer. Nobody else gets it unless you share it. See the Profile tab.</p><div class="row"><button id="news-ok">OK</button><button id="news-off">Turn recording off</button></div></div>
   <div id="kinds" class="chips" role="group" aria-label="Filter suggestions"></div>
@@ -36,17 +37,23 @@ var margReady = window.Office && Office.onReady ? Office.onReady() : null;
 </section>
 
 <section id="rewrite" role="tabpanel" aria-labelledby="t-rewrite" hidden>
-  <p>Click in a paragraph, or select several. Whole paragraphs are rewritten.</p>
+  <p>Click in a sentence or paragraph of your document, or select several.</p>
   <fieldset id="goals"><legend>Goal</legend>
     <label><input type="radio" name="goal" value="polish" checked><b>Polish</b><span>Fix and smooth, change little</span></label>
     <label><input type="radio" name="goal" value="shorten"><b>Shorten</b><span>To a word count</span></label>
     <label><input type="radio" name="goal" value="paraphrase"><b>Paraphrase</b><span>Three versions. Still cite the source</span></label>
     <label><input type="radio" name="goal" value="tone"><b>Tone and hedging</b><span>Formal, with claims matched to evidence</span></label>
+    <label><input type="radio" name="goal" value="simple"><b>Plain language</b><span>For readers outside your field</span></label>
     <label><input type="radio" name="goal" value="natural"><b>Natural phrasing</b><span>Remove stiff, AI-sounding wording</span></label>
   </fieldset>
   <label id="target-row" hidden>Target words <input type="number" id="target" min="10" max="5000" value="250"></label>
+  <label>How much to change <select id="amount"><option value="little">As little as possible</option><option value="" selected>Whatever the goal needs</option><option value="lot">A lot</option></select></label>
+  <label>Words to keep, separated by commas <input id="frozen" placeholder="salt stress, PGPB"></label>
   <label>Anything else? <input id="note" placeholder="Keep the last sentence as it is"></label>
-  <button id="go" class="main">Rewrite with Gemini</button>
+  <p>Gemini does the rewriting. Nothing changes in your document until you choose. For one sentence, up to two sentences before it and one after are sent too, so the new version fits.</p>
+  <button id="go-one" class="main">Rewrite this sentence</button>
+  <button id="go">Rewrite whole paragraphs</button>
+  <p>For another word, click it in your document, then press “Other words” at the top of this panel. It sends the sentence and its neighbors to Gemini.</p>
   <div id="result"></div>
 </section>
 
@@ -54,8 +61,14 @@ var margReady = window.Office && Office.onReady ? Office.onReady() : null;
   <h2>On this computer</h2>
   <button id="p-tech">Names, abbreviations and citations</button>
   <button id="p-similar">Sentences to search for overlap</button>
+  <button id="p-stats">Writing statistics</button>
   <button id="p-ai">AI-use statement</button>
+  <h2>Find papers in PubMed</h2>
+  <p>Only the words in this box are sent to PubMed.</p>
+  <form id="cite-form"><label>Search words <input id="cite-q" maxlength="200"></label><div class="row"><button type="button" id="cite-use">Use the sentence at my cursor</button><button class="main" id="cite-go">Search PubMed</button></div></form>
   <h2>With Gemini</h2>
+  <button data-review="reviewer">Questions a reviewer may ask</button>
+  <details><summary>Check against journal or funder guidelines</summary><label>Paste the guidelines here, then choose “Questions a reviewer may ask” <textarea id="guide" rows="4" maxlength="20000"></textarea></label></details>
   <button data-review="sections">Section-by-section feedback</button>
   <button data-review="citations">Missing citations</button>
   <button data-review="claims">Vague or unsupported claims</button>
@@ -83,9 +96,10 @@ var margReady = window.Office && Office.onReady ? Office.onReady() : null;
 
 <section id="settings" role="tabpanel" aria-labelledby="t-settings" hidden>
   <label>Document type <select id="doc"><option value="article">Research article</option><option value="review">Review article</option><option value="grant">Grant proposal</option><option value="reply">Reply to reviewers</option></select></label>
+  <label>English <select id="english"><option value="American">American</option><option value="British">British</option><option value="Canadian">Canadian</option><option value="Australian">Australian</option><option value="Indian">Indian</option></select></label>
   <label class="tick"><input type="checkbox" id="track"> Record fixes as tracked changes</label>
   <label class="tick"><input type="checkbox" id="show"> Show suggestions in the document</label>
-  <small>The marks are only on your screen. They are not saved in the file and do not print.</small>
+  <small>Needs a Microsoft 365 subscription. In other versions of Word, click a word to see its suggestion at the top of this panel.</small>
   <h2>Gemini</h2>
   <p>Get a key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. It is saved only on this computer. Without one, everything marked “with Gemini” stays off.</p>
   <label>API key <input type="password" id="key" autocomplete="off" spellcheck="false"></label>

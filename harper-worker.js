@@ -2,9 +2,11 @@
 import { LocalLinter, Dialect } from './vendor/harper/index.js';
 import { slimBinary } from './vendor/harper/slimBinary.js';
 let ready, linter;
-const boot = words => ready = (async () => {
-  linter = new LocalLinter({ binary: slimBinary, dialect: Dialect.American });
+const boot = ({ words, english }) => ready = (async () => {
+  linter = new LocalLinter({ binary: slimBinary, dialect: Dialect[english] ?? Dialect.American });
   await linter.setup();
+  // Its remark about a long sentence hides every mistake inside that sentence, so app.js makes that remark itself.
+  await linter.setLintConfig({ ...await linter.getLintConfig(), LongSentences: false });
   await linter.importWords(words);
 })();
 const utf16 = (text, i) => /[\ud800-\udfff]/.test(text) ? Array.from(text).slice(0, i).join('').length : i;

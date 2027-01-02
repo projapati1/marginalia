@@ -1,6 +1,8 @@
 import { academicLints, dropOverlaps, fillEmpty, isScienceToken, speciesIn, DICTIONARY } from './rules.js';
 import { diff, toEdits, factCheck, words } from './diff.js';
 import { refIndex, abbreviations, citations, firstUse, searchSentences } from './paper.js';
+import { statistics } from './stats.js';
+import { keywords, searchPubMed } from './pubmed.js';
 import * as gemini from './gemini.js';
 import * as H from './habits.js';
 import { wordAdapter } from './word.js';
@@ -10,7 +12,7 @@ const $ = id => document.getElementById(id);
 const h = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
 const KINDS = ['Spelling', 'Grammar', 'Clarity', 'Tone', 'Science', 'Stock phrase'];
 const store = { get(k, d) { try { const v = localStorage.getItem('marginalia.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem('marginalia.' + k, JSON.stringify(v)); } catch {} } };
-const set = Object.assign({ doc: 'article', track: true, key: '', plan: 'free', model: '', models: [], auto: false, record: true, adapt: true, first: true, teach: false, show: true }, store.get('settings', {}));
+const set = Object.assign({ doc: 'article', track: true, key: '', plan: 'free', model: '', models: [], auto: false, record: true, adapt: true, first: true, teach: false, show: true, english: 'American' }, store.get('settings', {}));
 const save = () => store.set('settings', set);
 let dict = store.get('dictionary', []), ignored = new Set(store.get('ignored', []));
 let doc, order = [], filter = '', shown = 60, skipFrom = null, busy = false;
@@ -73,13 +75,13 @@ async function startHarper() {
   worker = new Worker(new URL('../harper-worker.js', import.meta.url), { type: 'module' });
   worker.onmessage = ({ data }) => { const w = waiting.get(data.id); waiting.delete(data.id); if (w) data.error ? w[1](new Error(data.error)) : w[0](data.result); };
   worker.onerror = () => { harperOK = false; for (const [, r] of waiting.values()) r(new Error('checker stopped')); waiting.clear(); };
-  await harper('boot', [...DICTIONARY, ...dict]); harperOK = true;
+  await harper('boot', { words: [...DICTIONARY, ...dict], english: set.english }); harperOK = true;
 }
 const hiddenIn = new Map();
 const KIND = k => /Spelling|Typo/.test(k) ? 'Spelling' : /Style|Readability|Redundancy|WordChoice|Enhancement/.test(k) ? 'Clarity' : 'Grammar';
 const keyOf = l => l.type + '|' + l.original.toLowerCase();
 async function lintText(id, text) {
-  let found = [...H.ownLints(rec, text), ...academicLints(text)];
+  let found = [...H.ownLints(rec, text), ...academicLints(text, set.english)];
   if (harperOK) try {
     const own = new Set(dict.map(w => w.toLowerCase()));
     for (const l of await harper('lint', text)) {
@@ -89,6 +91,7 @@ async function lintText(id, text) {
       found.push(fillEmpty(text, { start: l.start, original: l.original, suggestions: l.suggestions, type, message: l.message.replace(/`([^`]*)`/g, "“$1”"), source: "harper", group: type === 'Spelling' ? type : type + ': ' + l.kind.replace(/([a-z])([A-Z])/g, '$1 $2') }));
     }
   } catch (e) { console.error(e); }
+  for (const s of H.sentences(text)) { const n = words(s.text); if (n > 40) found.push({ start: s.start, original: s.text, suggestions: [], type: 'Clarity', message: `This sentence is ${n} words long.`, source: 'rule', group: 'Clarity: Readability' }); }
   const g = (deep.get(id) || []).filter(l => text.substr(l.start, l.original.length) === l.original).map(l => ({ ...l, group: 'Gemini: ' + l.type }));
   const left = [...found, ...g].filter(l => !ignored.has(keyOf(l))), show = left.filter(l => !hide.has(l.group));
   hiddenIn.set(id, left.length - show.length);
@@ -138,7 +141,7 @@ async function checkAll(force) {
 }
 function summary() {
   const n = order.reduce((s, id) => s + (lints.get(id) || []).length, 0), w = order.reduce((s, id) => s + words(texts.get(id) || ''), 0);
-  say(`${n} suggestion${n === 1 ? '' : 's'} in ${w.toLocaleString('en-US')} words.` + (harperOK ? '' : harperLoading ? ' Still loading the grammar engine, so more may appear.' : ' The grammar engine did not load, so only the academic rules are running.') + (doc.marks || !set.show ? '' : ' ' + doc.markProblem));
+  say(`${n} suggestion${n === 1 ? '' : 's'} in ${w.toLocaleString('en-US')} words.` + (harperOK ? '' : harperLoading ? ' Still loading the grammar engine, so more may appear.' : ' The grammar engine did not load, so only the academic rules are running.') + (!set.show || doc.how === 'underline' ? '' : ' ' + doc.markProblem));
 }
 const pending = new Set(); let timer, autoTimer; const autoIds = new Set();
 function changed(ids) {
@@ -174,7 +177,7 @@ function draw() {
 }
 // Put the cursor in a marked word and its suggestion comes to the top of the panel.
 let here = null, moveTimer;
-const moved = () => { clearTimeout(moveTimer); moveTimer = setTimeout(async () => { if (busy || $('check').hidden) return; try { here = await doc.cursor(); drawHere(); } catch (e) { console.error(e); } }, 250); };
+const moved = () => { clearTimeout(moveTimer); moveTimer = setTimeout(async () => { if (busy || ($('check').hidden && $('rewrite').hidden)) return; try { here = await doc.cursor(); drawHere(); drawWord(here); } catch (e) { console.error(e); } }, 250); };
 function drawHere() {
   const l = here && (lints.get(here.id) || []).find(l => l.start <= here.at && here.at <= l.start + l.original.length);
   $('here').hidden = !l; $('here').replaceChildren(...(l ? [h('h2', { textContent: 'At your cursor' }), card({ ...l, id: here.id })] : []));
@@ -208,7 +211,7 @@ const popup = (l, yes, s) => setTimeout(() => work(async () => {
 }), 400);
 
 /* ---------- Gemini ---------- */
-const opts = x => ({ key: set.key, model: set.model, doc: set.doc, style: set.teach ? H.styleNotes(rec) : '', ...x });
+const opts = x => ({ key: set.key, model: set.model, doc: set.doc, english: set.english, style: set.teach ? H.styleNotes(rec) : '', ...x });
 function needKey() { if (set.key && set.model) return true; tab('settings'); say('Add a Gemini key first. The offline checks work without one.', true); $('key').focus(); return false; }
 const notice = () => set.plan === 'free' ? ' With a free key, Google may use what you send. Do not use it for unpublished work.' : '';
 async function runDeep(ps) {
@@ -226,6 +229,52 @@ async function runDeep(ps) {
 const bodyParas = async () => { const all = await doc.all(), r = refIndex(all); return (r < 0 ? all : all.slice(0, r)).filter(p => p.text.trim()); };
 const running = async (btn, label, fn) => { if (busy) return; const t = btn.textContent; btn.textContent = label; btn.disabled = true; await work(fn); btn.textContent = t; btn.disabled = false; };
 
+const wishes = () => ({ note: $('note').value.trim(), amount: $('amount').value, frozen: $('frozen').value.split(',').map(s => s.trim()).filter(Boolean).slice(0, 30) });
+/* A word at the cursor. Nothing is sent until you press the button. */
+let word = null;
+async function drawWord(c) {
+  let w = null;
+  if (set.key && set.model && c && !c.many && texts.has(c.id)) {
+    const t = texts.get(c.id);
+    if (c.to > c.at) { const s = t.slice(c.at, c.to), x = s.trim(); if (x && words(x) <= 5) w = { text: x, start: c.at + s.indexOf(x) }; }
+    else for (const m of t.matchAll(/[\p{L}][\p{L}'’\-]{2,}/gu)) if (m.index <= c.at && c.at <= m.index + m[0].length) w = { text: m[0], start: m.index };
+    if (w) { const s = H.sentences(t).find(s => s.start <= w.start && s.start + s.text.length >= w.start + w.text.length); w = s ? { ...w, id: c.id, para: t, s } : null; }
+  }
+  if (word && w && word.id === w.id && word.start === w.start && word.text === w.text && word.para === w.para) return;
+  word = w; $('word').hidden = !w; if (!w) return;
+  $('word').replaceChildren(h('button', { className: 'quiet', textContent: `Other words for “${w.text}” (Gemini)`, onclick: e => findWords(w, e.target) }));
+}
+const findWords = (w, btn) => running(btn, 'Looking…', async () => {
+  const all = H.sentences(w.para), i = all.findIndex(s => s.start === w.s.start), before = i > 0 ? all[i - 1].text : '', after = all[i + 1] ? all[i + 1].text : '';
+  say(`Sending ${words(before) + words(w.s.text) + words(after)} words to Gemini.`);
+  const list = await gemini.alternatives(opts(), { word: w.text, sentence: w.s.text, at: w.start - w.s.start, before, after });
+  if (word !== w) return say('The cursor moved. Ask again for the new word.');
+  $('word').replaceChildren(h('b', { textContent: list.length ? `Instead of “${w.text}”` : `Gemini found no good alternative to “${w.text}”.` }),
+    ...list.map(x => h('div', { className: 'option' }, h('button', { className: 'fix', textContent: x.text, onclick: () => work(async () => {
+      await doc.apply(w.id, [{ start: w.start, original: w.text, replacement: x.text }], set.track);
+      log({ a: 'accept', type: 'Clarity', group: 'Word choice: Gemini alternative', original: w.text, replacement: x.text, sentence: w.s.text, source: 'gemini' });
+      word = null; $('word').hidden = true; await recheck(w.id);
+    }) }), h('span', { textContent: x.note }))));
+  say(list.length ? 'Choose a word to put it in the document.' : '');
+});
+async function rewriteSentence() {
+  if (!needKey()) return;
+  await running($('go-one'), 'Rewriting…', async () => {
+    const c = await doc.cursor(); if (!c) throw new Error('Click in a sentence of your document first.');
+    if (c.many) throw new Error('Select inside one paragraph, or use “Rewrite whole paragraphs”.');
+    const [p] = await doc.one([c.id]), hit = H.sentences(p.text || '').filter(s => s.start < Math.max(c.to, c.at + 1) && s.start + s.text.length >= c.at);
+    // With the cursor between two sentences, take the one that follows.
+    const ss = c.to === c.at ? hit.slice(-1) : hit;
+    if (!ss.length) throw new Error('Click in a sentence of your document first.');
+    const all = H.sentences(p.text), i = all.findIndex(s => s.start === ss[0].start), k = i + ss.length, join = a => a.map(s => s.text).join(' ');
+    const around = { before: join(all.slice(Math.max(0, i - 2), i)), after: join(all.slice(k, k + 1)) };
+    const last = ss[ss.length - 1], at = ss[0].start, text = p.text.slice(at, last.start + last.text.length), n = words(text) + words(around.before) + words(around.after);
+    const goal = document.querySelector('[name=goal]:checked').value, paras = [{ id: p.id, text, at }];
+    say(`Sending ${n} words to Gemini.`);
+    const versions = await gemini.rewrite(opts({ goal, sentence: true, around, ...wishes() }), paras);
+    showRewrite(paras, versions, 0, goal); say('Choose a version, then put it in the document.');
+  });
+}
 async function doRewrite() {
   if (!needKey()) return;
   await running($('go'), 'Rewriting…', async () => {
@@ -235,13 +284,14 @@ async function doRewrite() {
     const goal = document.querySelector('[name=goal]:checked').value, target = Number($('target').value);
     if (goal === 'shorten' && !(target > 0 && target < n)) throw new Error(`The selection has ${n} words. Choose a smaller target.`);
     say(`Sending ${n} words to Gemini.`);
-    const versions = await gemini.rewrite(opts({ goal, target, note: $('note').value.trim() }), paras);
+    const versions = await gemini.rewrite(opts({ goal, target, ...wishes() }), paras);
     showRewrite(paras, versions, 0, goal); say('Read the changes before you accept them.');
   });
 }
 function showRewrite(paras, versions, k, goal) {
   const v = versions[k], count = a => a.reduce((s, t) => s + words(t), 0);
-  const warn = paras.flatMap((p, i) => factCheck(p.text, v[i]));
+  const lost = wishes().frozen.filter(w => paras.some(p => p.text.includes(w)) && !v.join('\n').includes(w));
+  const warn = [...paras.flatMap((p, i) => factCheck(p.text, v[i])), ...(lost.length ? ['Words you asked to keep are missing: ' + lost.join(', ')] : [])];
   const pick = versions.length > 1 ? h('div', { className: 'chips' }, ...versions.map((_, i) => { const b = h('button', { textContent: 'Version ' + (i + 1), onclick: () => showRewrite(paras, versions, i, goal) }); b.setAttribute('aria-pressed', i === k); return b; })) : null;
   const body = h('div', { className: 'text' });
   paras.forEach((p, i) => { if (i) body.append('\n\n'); diff(p.text, v[i]).forEach(d => body.append(d.type === 'same' ? d.text : h(d.type, { textContent: d.text }))); });
@@ -249,7 +299,7 @@ function showRewrite(paras, versions, k, goal) {
     ...warn.map(w => h('p', { className: 'warn', textContent: w })), body,
     h('div', { className: 'row' },
       h('button', { className: 'main', textContent: doc.kind === 'word' && set.track ? 'Insert as tracked changes' : 'Replace in document', onclick: () => work(async () => {
-        for (const [i, p] of paras.entries()) { const e = toEdits(p.text, v[i]); if (e.length) { await doc.apply(p.id, e, set.track); log({ a: 'rewrite', goal, version: k + 1, of: versions.length, original: p.text.slice(0, 6000), replacement: v[i].slice(0, 6000) }); } }
+        for (const [i, p] of paras.entries()) { const e = toEdits(p.text, v[i]).map(x => ({ ...x, start: x.start + (p.at || 0) })); if (e.length) { await doc.apply(p.id, e, set.track); log({ a: 'rewrite', goal, version: k + 1, of: versions.length, original: p.text.slice(0, 6000), replacement: v[i].slice(0, 6000) }); } }
         $('result').replaceChildren(); await checkAll(); say('Inserted.' + (doc.kind === 'word' && set.track ? ' Accept or reject each change under Review in Word.' : ''));
       }) }),
       h('button', { textContent: 'Copy', onclick: () => copy(v.join('\n\n')) }))].filter(Boolean));
@@ -270,6 +320,29 @@ $('p-tech').onclick = () => running($('p-tech'), 'Checking…', async () => {
   report('Names, abbreviations and citations', ...[box, ...issues.map(note)].filter(Boolean), ...(box || issues.length ? [] : [h('p', { textContent: 'No problems found.' })]), h('p', { textContent: 'Gene names are not checked here, because the rules differ between organisms. Check them by eye.' }));
   say(`${issues.length + (box ? 1 : 0)} point${issues.length + (box ? 1 : 0) === 1 ? '' : 's'} to look at.`);
 });
+$('p-stats').onclick = () => running($('p-stats'), 'Counting…', async () => {
+  const s = statistics(await doc.all()), row = (tag, a, b) => h('tr', {}, h(tag, { textContent: a }), h(tag, { className: 'n', textContent: b })), num = x => x.toLocaleString('en-US');
+  if (!s.words) throw new Error('Write something first.');
+  report('Writing statistics', h('table', {}, row('th', 'Section', 'Words'), ...(s.sections.length > 1 ? s.sections.map(x => row('td', x.name, num(x.words))) : []), row('td', 'Total, without references', num(s.words))),
+    h('table', {}, row('th', 'Measure', 'Value'), row('td', 'Words per sentence, on average', s.perSentence.toFixed(1)), row('td', `Sentences over ${s.limit} words`, num(s.long.length)), row('td', 'Reading ease (Flesch)', s.ease.toFixed(0))),
+    h('p', { textContent: 'A higher reading ease is easier to read. Scientific terms lower it, so use it to compare your own drafts. Sections come from common headings on their own line, such as Introduction or Methods.' }),
+    ...(s.long.length ? [h('h2', { textContent: 'Longest sentences' })] : []), ...s.long.slice(0, 10).map(x => note({ id: x.id, find: x.text.slice(0, 120), title: x.words + ' words', detail: x.text.length > 220 ? x.text.slice(0, 220) + '…' : x.text })));
+  say('');
+});
+$('cite-use').onclick = () => work(async () => {
+  const c = await doc.cursor(); if (!c) throw new Error('Click in a sentence of your document first.');
+  const [p] = await doc.one([c.id]), s = H.sentences(p.text || '').filter(s => s.start <= c.at && s.start + s.text.length >= c.at).pop();
+  if (!s) throw new Error('Click in a sentence of your document first.');
+  $('cite-q').value = keywords(s.text).join(' '); $('cite-q').focus(); say('Change the words if you like, then search.');
+});
+$('cite-form').onsubmit = e => { e.preventDefault(); running($('cite-go'), 'Searching…', async () => {
+  const q = $('cite-q').value.trim(); if (!q) throw new Error('Type a few words first.');
+  const r = await searchPubMed(q);
+  report('Papers in PubMed', h('p', { textContent: (r.papers.length ? `Searched for: ${r.used}.` : `Nothing found for: ${r.used}. Try fewer or more general words.`) + (r.dropped.length ? ` Left out to get results: ${r.dropped.join(', ')}.` : '') }),
+    ...(r.papers.length ? [h('p', { textContent: 'These match your words. They may support or contradict your sentence, so read a paper before you cite it.' })] : []),
+    ...r.papers.map(x => h('div', { className: 'item' }, h('b', { textContent: x.title }), h('p', { textContent: `${x.authors}. ${x.journal}, ${x.year}.` }), h('a', { href: 'https://pubmed.ncbi.nlm.nih.gov/' + x.id + '/', target: '_blank', rel: 'noopener', textContent: 'Read in PubMed' }), ' ', h('button', { className: 'quiet', textContent: 'Copy reference', onclick: () => copy(x.reference) }))));
+  say(r.papers.length ? `${r.papers.length} paper${r.papers.length > 1 ? 's' : ''} to look at.` : 'No papers found.');
+}); };
 $('p-similar').onclick = () => running($('p-similar'), 'Choosing sentences…', async () => {
   const s = searchSentences(await doc.all());
   report('Sentences to search for overlap', h('p', { textContent: 'These are the most distinctive sentences. Each link searches Google Scholar for the exact words. Only the phrase you click is sent to Google. This is a spot check, not a replacement for Turnitin or iThenticate.' }),
@@ -289,7 +362,7 @@ document.querySelectorAll('[data-review]').forEach(b => b.onclick = () => { if (
   const ps = await bodyParas(), n = ps.reduce((s, p) => s + words(p.text), 0);
   if (n > 25000) throw new Error('This document is over 25,000 words. Split it into parts first.');
   say(`Sending ${n.toLocaleString('en-US')} words to Gemini.`);
-  const notes = await gemini.review(opts({ kind: b.dataset.review }), ps);
+  const notes = await gemini.review(opts({ kind: b.dataset.review, guide: b.dataset.review === 'reviewer' ? $('guide').value.trim().slice(0, 20000) : '' }), ps);
   report(title, ...(notes.length ? notes.map(note) : [h('p', { textContent: 'Gemini found nothing to raise.' })])); say('These are suggestions. Check each one against your paper.');
 }); });
 
@@ -358,7 +431,7 @@ function tab(k) { if (k === 'habits') drawHabits();  for (const t in TABS) { $('
 Object.keys(TABS).forEach((k, i, a) => { $('t-' + k).onclick = () => tab(k); $('t-' + k).onkeydown = e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (d) { const n = a[(i + d + a.length) % a.length]; tab(n); $('t-' + n).focus(); } }; });
 const drawTeach = () => { $('teach-text').textContent = H.styleNotes(rec) || 'Nothing yet. This fills in as you accept fixes and rewrites.'; };
 function drawSettings() {
-  $('doc').value = set.doc; $('track').checked = set.track; $('show').checked = set.show; $('key').value = set.key; $('plan').value = set.plan; $('auto').checked = set.auto; $('dict').value = dict.join('\n');
+  $('doc').value = set.doc; $('english').value = set.english; $('track').checked = set.track; $('show').checked = set.show; $('key').value = set.key; $('plan').value = set.plan; $('auto').checked = set.auto; $('dict').value = dict.join('\n');
   $('plan-note').textContent = set.plan === 'free' ? 'Google may use text sent with a free key to improve its products. Keep unpublished papers, grants and other people’s manuscripts out of it.' : 'Google says it does not use text sent with a paid key to improve its products. Usage is billed to your Google account.';
   $('model-row').hidden = !set.models.length; $('model').replaceChildren(...set.models.map(m => h('option', { value: m.id, textContent: m.name, selected: m.id === set.model })));
   $('adapt').checked = set.adapt; $('first').checked = set.first; $('teach').checked = set.teach;
@@ -368,6 +441,7 @@ function drawSettings() {
   $('deep-note').textContent = set.key ? 'Sends your text to Google.' + notice() : 'Needs a Gemini key. Offline checks send nothing.';
 }
 $('doc').onchange = e => { set.doc = e.target.value; save(); };
+$('english').onchange = e => work(async () => { set.english = e.target.value; save(); say('Changing to ' + set.english + ' English…'); harperOK = false; worker.terminate(); for (const [, r] of waiting.values()) r(new Error('checker restarted')); waiting.clear(); await startHarper(); await recheckAllCached(); });
 $('track').onchange = e => { set.track = e.target.checked; save(); };
 $('show').onchange = e => showMarks(e.target.checked).catch(fail);
 $('plan').onchange = e => { set.plan = e.target.value; save(); drawSettings(); };
@@ -385,7 +459,7 @@ $('drop-key').onclick = () => { Object.assign(set, { key: '', models: [], model:
 $('save-dict').onclick = () => work(async () => { dict = [...new Set($('dict').value.split('\n').map(s => s.trim()).filter(Boolean))]; store.set('dictionary', dict); if (harperOK) await harper('words', dict); await recheckAllCached(); });
 $('unignore').onclick = () => work(async () => { ignored = new Set(); store.set('ignored', []); await recheckAllCached(); });
 $('goals').onchange = e => { $('target-row').hidden = e.target.value !== 'shorten'; };
-$('go').onclick = doRewrite;
+$('go').onclick = doRewrite; $('go-one').onclick = rewriteSentence;
 $('recheck').onclick = () => running($('recheck'), 'Checking…', () => checkAll(true));
 $('deep').onclick = () => { if (needKey()) running($('deep'), 'Checking…', async () => runDeep(await bodyParas())); };
 

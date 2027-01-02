@@ -3,6 +3,8 @@ const has = v => Office.context.requirements.isSetSupported('WordApi', v);
 const COLOR = { Spelling: 'Red', Grammar: 'Blue', Clarity: 'Green', Tone: 'Lavender', Science: 'Berry', 'Stock phrase': 'Lavender' };
 const norm = s => s.replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
 const count = (text, find, before) => { let n = 0, i = -1; text = norm(text); find = norm(find); while ((i = text.indexOf(find, i + 1)) >= 0 && i < before) { n++; i += find.length - 1; } return n; };
+// Word 2024 accepts highlight() without an error but often draws nothing (office-js issue 6168), so never promise that marks are visible there.
+const NEEDS_365 = 'Word only underlines these in the text with a Microsoft 365 subscription. Click a word in your document to see its suggestion here.';
 const query = s => s.replace(/\^/g, '^^');
 
 export function wordAdapter() {
@@ -109,7 +111,7 @@ export function wordAdapter() {
         const never = /NotImplemented|ApiNotFound|NotSupported|AccessDenied/i.test(e.code || '');
         if (!never && ++failures < 3) return true;            // one odd paragraph should not switch it off everywhere
         failures = 0;
-        if (mode === 'underline') { how = 'highlight'; return false; }
+        if (mode === 'underline') { how = 'highlight'; markProblem = NEEDS_365; return false; }
         giveUp(e); return true;
       }
     },
@@ -120,9 +122,11 @@ export function wordAdapter() {
     }),
     // Where the cursor is: the paragraph, and how far into its text.
     cursor: () => Word.run(async ctx => {
-      const sel = ctx.document.getSelection(), p = sel.paragraphs.getFirst(), lead = p.getRange('Start').expandTo(sel.getRange('Start'));
-      p.load('uniqueLocalId'); lead.load('text'); const now = okTrack ? lead.getReviewedText('Current') : null; await ctx.sync();
-      return { id: p.uniqueLocalId, at: (now ? now.value : lead.text).length };
+      const sel = ctx.document.getSelection(), ps = sel.paragraphs, p = ps.getFirst(), from = p.getRange('Start');
+      const parts = [sel.getRange('Start'), sel.getRange('End')].map(x => from.expandTo(x));
+      ps.load('items'); p.load('uniqueLocalId'); parts.forEach(r => r.load('text')); const now = okTrack ? parts.map(r => r.getReviewedText('Current')) : null; await ctx.sync();
+      const [at, to] = parts.map((r, i) => (now ? now[i].value : r.text).length);
+      return { id: p.uniqueLocalId, at, to, many: ps.items.length > 1 };
     }),
     async watch({ changed, popup, moved }) {
       if (!okIds) return;
@@ -135,7 +139,7 @@ export function wordAdapter() {
       if (how === 'underline') try { await Word.run(async ctx => {
         ctx.document.onAnnotationPopupAction.add(async a => { const l = byAnnotation.get(a.id); if (l) popup(l, a.action === 'Accept', a.critiqueSuggestion); });
         await ctx.sync();
-      }); } catch (e) { console.error(e); how = 'highlight'; }
+      }); } catch (e) { console.error(e); how = 'highlight'; markProblem = NEEDS_365; }
     },
 
     // Which of these names are not in italics?

@@ -24,7 +24,8 @@ A personal writing assistant for academic work in Microsoft Word (Mac and Window
 | Names, abbreviations and citations; AI-use statement | Nowhere |
 | Sentences to search for overlap | Only the phrase you click goes to Google Scholar |
 | Your profile (what you accept, ignore, undo and report, with whole sentences) | Nowhere, unless you tick Gemini in the Profile tab or share an exported file yourself |
-| Anything "with Gemini" | Google |
+| Find papers in PubMed | Only the words in the search box go to PubMed, when you press Search |
+| Anything "with Gemini" | Google. Rewriting one sentence, or asking for other words, also sends the sentences next to it |
 
 With a **free** Gemini key, Google may use your text to improve its products. Use a **paid** key for unpublished papers and grants. Do not send manuscripts you are peer reviewing.
 
@@ -33,7 +34,7 @@ With a **free** Gemini key, Google may use your text to improve its products. Us
 - Your profile is kept in Word's storage on each computer, never in this repository. Do not upload an exported feedback file here: the repository is public.
 - Clearing Word's add-in cache can erase the profile. Export it now and then, and use Import to restore it or copy it to another computer.
 - Suggestions appear while the panel is open. Word forgets the underlines when you close the document, and they return when you open the panel again.
-- Underlines need a Microsoft 365 version of Word. Without them, everything still appears in the panel.
+- Underlines in the text need a Microsoft 365 subscription. One-time versions such as Office 2024 do not show them. There, click a word in your document and its suggestion comes to the top of the panel.
 - The offline checker misses some errors. Use "Deeper check with Gemini" for a fuller pass.
 - Rewrites change only the words that differ, so italics and reference-manager fields around them are left alone. Edits inside a Zotero, EndNote or Mendeley citation can break its link.
 - This does not replace Turnitin or iThenticate.

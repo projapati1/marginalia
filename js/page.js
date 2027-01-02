@@ -21,7 +21,7 @@ export function pageAdapter(el, sample) {
     how: 'underline',
     mark: async (id, l) => { marks.set(id, l); paint(); return true; },
     unmark: async () => { marks.clear(); paint(); },
-    cursor: async () => { const p = last && ps().find(x => x.contains(last.startContainer)); if (!p) return null; const r = document.createRange(); r.setStart(p, 0); r.setEnd(last.startContainer, last.startOffset); return { id: p.dataset.id, at: r.toString().length }; },
+    cursor: async () => { const p = last && ps().find(x => x.contains(last.startContainer)); if (!p) return null; const r = document.createRange(); r.setStart(p, 0); r.setEnd(last.startContainer, last.startOffset); const at = r.toString().length; return { id: p.dataset.id, at, to: at + last.toString().length, many: !p.contains(last.endContainer) }; },
     watch: async ({ changed, moved }) => { document.addEventListener('selectionchange', () => { const s = getSelection(); if (s.rangeCount && el.contains(s.anchorNode)) moved(); }); el.addEventListener('input', () => { const s = getSelection(), p = ps().find(x => x.contains(s.anchorNode)); if (p) { marks.delete(p.dataset.id); paint(); changed([p.dataset.id]); } }); },
     notItalic: async list => list.filter(x => { const p = get(x.id), r = p && range(p, x.start, x.name.length); return r && !(r.startContainer.parentElement.closest('i')); }),
     italicize: async list => { let k = 0; for (const x of [...list].sort((a, b) => b.start - a.start)) { const p = get(x.id), r = p && range(p, x.start, x.name.length); if (r) { const i = document.createElement('i'); r.surroundContents(i); k++; } } return k; },
