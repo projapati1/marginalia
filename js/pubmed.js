@@ -1,7 +1,7 @@
 // Looks for papers in PubMed. Sends only the words in the search box, and only when you press Search.
 import { speciesIn } from './rules.js';
 const API = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/';
-const STOP = new Set('a an the and or but nor so of in on at to for from by with without within into onto over under between among through during before after above below than then that this these those there their its it he she they we our us you your i is are was were be been being has have had do does did can could may might must shall should will would not no as if when while where which who whom whose what how why all any both each few more most other some such only own same too very also however therefore thus hence moreover furthermore although because since about against per via et al using used use uses show shows showed shown suggest suggests suggested indicate indicates indicated report reported reports found find finds study studies result results data effect effects increase increased increases decrease decreased decreases improve improves improved important significant significantly high higher highest low lower lowest many much several recent recently known often known well new role plays play'.split(' '));
+const STOP = new Set('a an the and or but nor so of in on at to for from by with without within into onto over under between among through during before after above below than then that this these those there their its it he she they we our us you your i is are was were be been being has have had do does did can could may might must shall should will would not no as if when while where which who whom whose what how why all any both each few more most other some such only own same too very also however therefore thus hence moreover furthermore although because since about against per via et al using used use uses show shows showed shown suggest suggests suggested indicate indicates indicated report reported reports found find finds study studies result results data effect effects increase increased increases decrease decreased decreases improve improves improved important significant significantly high higher highest low lower lowest many much several recent recently known often known well new role plays play help helps helped assist assists enhance enhances enhanced promote promotes promoted reduce reduces reduced reduction limit limits limited affect affects affected cause causes caused lead leads led make makes made provide provides provided measure measured test tested include includes including under'.split(' '));
 export function keywords(sentence, max = 6) {
   const clean = sentence.replace(/\([^)]*\b(?:19|20)\d\d[^)]*\)|\[[\d,\s–-]+\]/g, ' '), out = [];
   for (const s of speciesIn(clean)) { const q = `"${s.name}"`; if (!out.includes(q)) out.push(q); }
@@ -17,11 +17,12 @@ async function get(path) {
 const plain = s => { const d = new DOMParser().parseFromString(String(s || ''), 'text/html'); return d.body.textContent.trim(); };
 export async function searchPubMed(q, max = 8) {
   let terms = q.match(/"[^"]+"|\S+/g) || [], dropped = [], ids = [];
-  // PubMed wants every word to match. If nothing does, leave out the last word and try again, at most four times.
+  // PubMed wants every word to match. If that finds fewer than three papers, leave out the last word and try again, at most four times.
   for (let i = 0; i < 5; i++) {
     const j = await get(`esearch.fcgi?db=pubmed&retmode=json&sort=relevance&retmax=${max}&term=${encodeURIComponent(terms.join(' '))}`);
-    ids = (j.esearchresult && j.esearchresult.idlist || []).filter(x => /^\d+$/.test(x));
-    if (ids.length || terms.length < 3 || i === 4) break;
+    const more = (j.esearchresult && j.esearchresult.idlist || []).filter(x => /^\d+$/.test(x));
+    ids = [...new Set([...ids, ...more])].slice(0, max);
+    if (ids.length >= 3 || terms.length < 3 || i === 4) break;
     dropped.unshift(terms.pop()); await new Promise(r => setTimeout(r, 400));
   }
   const res = { used: terms.join(' '), dropped, papers: [] };

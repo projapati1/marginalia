@@ -7,7 +7,7 @@ body{margin:0;background:#fff;color:var(--ink);font:14px/1.5 "Segoe UI",-apple-s
 h2{font-size:15px;margin:22px 0 8px}p{margin:0 0 10px}small,p,label span{color:var(--soft)}a{color:var(--violet)}
 #panel{max-width:460px;margin:0 auto;padding-bottom:24px}
 #panel>section{padding:12px 14px}
-nav{position:sticky;top:0;z-index:2;display:flex;background:var(--violet)}
+nav{position:sticky;top:0;z-index:2;display:flex;padding-right:14px;background:var(--violet)}
 nav button{flex:1;border:0;border-radius:0;background:none;color:#fff;padding:11px 2px;margin:0;width:auto;text-align:center;border-bottom:3px solid transparent}
 nav button[aria-selected=true]{border-bottom-color:#ff8ab5;font-weight:600}nav button:hover{background:#ffffff1f}
 #status{margin:0;padding:8px 14px;background:var(--wash);color:var(--ink);min-height:37px}#status.bad{background:#fdecea;color:#8c1d18}
@@ -41,4 +41,4 @@ details{margin:0 0 12px}summary{cursor:pointer;color:var(--violet)}
 #paper{max-width:720px;margin:0 auto;background:#fff;padding:clamp(20px,5vw,56px);font:17px/1.65 "Times New Roman",Times,serif;color:#111;box-shadow:0 2px 12px #0002}#paper p{color:inherit;margin:0 0 14px}
 ::highlight(m-Spelling){text-decoration:underline wavy #c62828}::highlight(m-Grammar){text-decoration:underline wavy #1d5fbf}::highlight(m-Clarity){text-decoration:underline #1b7f4b 2px}::highlight(m-Tone),::highlight(m-Stockphrase){text-decoration:underline #7a52c7 2px}::highlight(m-Science){text-decoration:underline #a3195b 2px}
 #here{background:var(--wash);border-radius:6px;padding:8px 12px 2px;margin-bottom:10px}#here h2{margin:0;font-size:13px}#here .item{border-top:0;padding-top:6px}
-#word{padding:8px 14px;border-bottom:1px solid var(--line)}#word .option{display:flex;gap:10px;align-items:center;margin:6px 0}#word .option span{color:var(--soft)}#word .fix{background:var(--violet);color:#fff;border-color:var(--violet);overflow-wrap:anywhere}#word .quiet{min-height:30px;padding:3px 10px}
+#word{padding:8px 14px;border-bottom:1px solid var(--line)}#word .option{display:flex;gap:10px;align-items:center;margin:6px 0}#word .option span{color:var(--soft)}#word .fix{background:var(--violet);color:#fff;border-color:var(--violet);overflow-wrap:anywhere;flex:0 0 auto;max-width:60%}#word .quiet{min-height:30px;padding:3px 10px}
