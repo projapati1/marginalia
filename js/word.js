@@ -7,7 +7,11 @@ const query = s => s.replace(/\^/g, '^^');
 
 export function wordAdapter() {
   const okTrack = has('1.4'), okIds = has('1.6'), okText = has('1.7');
-  let marks = has('1.8'), markProblem = marks ? '' : 'This version of Word does not support underlines from add-ins.';
+  // How suggestions are shown in the text. 'underline' is Word's own feature for add-ins, with a pop-up, and needs a Microsoft 365 subscription.
+  // Office 2024 and other one-time licenses say they have it and then answer NotImplemented, so 'highlight' is used there. Neither changes the document.
+  let how = has('1.8') ? 'underline' : '', markProblem = how ? '' : 'This version of Word cannot show suggestions in the text.', failures = 0;
+  const why = e => e.code || e.message;
+  const giveUp = e => { how = ''; markProblem = 'Word did not allow suggestions to be shown in the text (' + why(e) + ').'; };
   const byAnnotation = new Map();
   const para = (ctx, id) => ctx.document.getParagraphByUniqueLocalId(id);
 
@@ -34,11 +38,21 @@ export function wordAdapter() {
     const a = await piece(ctx, p, text, start, s.slice(0, 120)), from = s.length - 120;
     return a.expandTo(await piece(ctx, p, text, start + from, s.slice(from)));
   }
+  // The same search for several pieces of one paragraph at once. Pieces that cannot be found are left out.
+  async function pieces(ctx, p, text, lints) {
+    const short = lints.filter(l => l.original.length <= 200), hits = short.map(l => { const h = p.search(query(l.original), { matchCase: true }); h.load('items'); return h; });
+    await ctx.sync();
+    const now = hits.map(h => okTrack && h.items.length > 1 ? h.items.map(r => r.getReviewedText('Current')) : null);
+    if (now.some(Boolean)) await ctx.sync();
+    const out = hits.map((h, i) => (now[i] ? h.items.filter((_, k) => norm(now[i][k].value) === norm(short[i].original)) : h.items)[count(text, short[i].original, short[i].start)]);
+    for (const l of lints) if (l.original.length > 200) try { out.push(await locate(ctx, p, text, l.start, l.original)); } catch {}
+    return out.filter(Boolean);
+  }
   const textOf = async (ctx, p) => { if (okText) { const t = p.getText(); await ctx.sync(); return t.value; } p.load('text'); await ctx.sync(); return p.text; };
 
   return {
     kind: 'word', ready: okIds,
-    get marks() { return marks; }, get markProblem() { return markProblem; },
+    get marks() { return !!how; }, get how() { return how; }, get markProblem() { return markProblem; },
     all: () => Word.run(ctx => read(ctx, ctx.document.body.paragraphs)),
     selected: () => Word.run(ctx => read(ctx, ctx.document.getSelection().paragraphs)),
     selection: () => Word.run(async ctx => { const r = ctx.document.getSelection(), ps = r.paragraphs; r.load('text'); ps.load('items/text'); await ctx.sync(); return { text: r.text, around: ps.items.length ? ps.items[0].text : '' }; }),
@@ -66,12 +80,20 @@ export function wordAdapter() {
       (h.items[0] || p).select(); await ctx.sync();
     }),
 
-    // Underlines. If Word refuses once, stop trying and keep using the panel.
-    async mark(id, lints) {
-      if (!marks) return;
+    // Shows the suggestions of one paragraph in the document. Returns false if this should be tried again in another way.
+    async mark(id, lints, expected) {
+      if (!how) return true;
+      const mode = how;
       try {
         await Word.run(async ctx => {
-          const p = para(ctx, id), old = p.getAnnotations(); old.load('items/id'); await ctx.sync();
+          const p = para(ctx, id);
+          if (await textOf(ctx, p) !== expected) return;      // edited since: a new check is on its way
+          if (mode === 'highlight') {
+            p.getRange('Content').removeHighlight();
+            if (lints.length) (await pieces(ctx, p, expected, lints)).forEach(r => r.highlight());
+            return ctx.sync();
+          }
+          const old = p.getAnnotations(); old.load('items/id'); await ctx.sync();
           old.items.forEach(a => { byAnnotation.delete(a.id); a.delete(); });
           if (lints.length) {
             const r = p.insertAnnotations({ critiques: lints.map(l => ({ colorScheme: COLOR[l.type] || 'Green', start: l.start, length: l.original.length,
@@ -80,22 +102,40 @@ export function wordAdapter() {
             r.value.forEach((a, i) => byAnnotation.set(a, lints[i]));
           } else await ctx.sync();
         });
+        failures = 0; return true;
       } catch (e) {
-        if (/ItemNotFound/i.test(e.code || '')) return;
-        marks = false; markProblem = 'Word did not allow underlines here (' + (e.code || e.message) + ').';
+        if (/ItemNotFound/i.test(e.code || '')) return true;
+        console.error(e);
+        const never = /NotImplemented|ApiNotFound|NotSupported|AccessDenied/i.test(e.code || '');
+        if (!never && ++failures < 3) return true;            // one odd paragraph should not switch it off everywhere
+        failures = 0;
+        if (mode === 'underline') { how = 'highlight'; return false; }
+        giveUp(e); return true;
       }
     },
-    async watch({ changed, popup }) {
+    unmark: () => Word.run(async ctx => {
+      const body = ctx.document.body;
+      if (has('1.8')) try { body.getRange('Content').removeHighlight(); await ctx.sync(); } catch (e) { console.error(e); }
+      if (how === 'underline' && byAnnotation.size) { const ps = body.paragraphs; ps.load('items'); await ctx.sync(); const all = ps.items.map(p => { const a = p.getAnnotations(); a.load('items/id'); return a; }); await ctx.sync(); all.forEach(a => a.items.forEach(x => x.delete())); await ctx.sync(); byAnnotation.clear(); }
+    }),
+    // Where the cursor is: the paragraph, and how far into its text.
+    cursor: () => Word.run(async ctx => {
+      const sel = ctx.document.getSelection(), p = sel.paragraphs.getFirst(), lead = p.getRange('Start').expandTo(sel.getRange('Start'));
+      p.load('uniqueLocalId'); lead.load('text'); const now = okTrack ? lead.getReviewedText('Current') : null; await ctx.sync();
+      return { id: p.uniqueLocalId, at: (now ? now.value : lead.text).length };
+    }),
+    async watch({ changed, popup, moved }) {
       if (!okIds) return;
       await Word.run(async ctx => {
         ctx.document.onParagraphChanged.add(async a => changed(a.uniqueLocalIds || []));
         ctx.document.onParagraphAdded.add(async a => changed(a.uniqueLocalIds || []));
         await ctx.sync();
       });
-      if (marks) try { await Word.run(async ctx => {
+      Office.context.document.addHandlerAsync(Office.EventType.DocumentSelectionChanged, moved);
+      if (how === 'underline') try { await Word.run(async ctx => {
         ctx.document.onAnnotationPopupAction.add(async a => { const l = byAnnotation.get(a.id); if (l) popup(l, a.action === 'Accept', a.critiqueSuggestion); });
         await ctx.sync();
-      }); } catch (e) { marks = false; markProblem = 'Word did not allow underlines here (' + (e.code || e.message) + ').'; }
+      }); } catch (e) { console.error(e); how = 'highlight'; }
     },
 
     // Which of these names are not in italics?

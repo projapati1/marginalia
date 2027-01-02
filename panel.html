@@ -21,6 +21,7 @@ var margReady = window.Office && Office.onReady ? Office.onReady() : null;
 <section id="check" role="tabpanel" aria-labelledby="t-check">
   <div id="news" class="warn" hidden><p><b>New: Marginalia learns from your choices.</b> It saves the suggestions you accept, ignore or undo, with the whole sentence, in a personal profile on this computer. Nobody else gets it unless you share it. See the Profile tab.</p><div class="row"><button id="news-ok">OK</button><button id="news-off">Turn recording off</button></div></div>
   <div id="kinds" class="chips" role="group" aria-label="Filter suggestions"></div>
+  <div id="here" aria-live="polite" hidden></div>
   <div id="list"></div>
   <p id="hid" hidden><span></span> <button class="link" id="hid-see">Review</button></p>
   <div class="foot"><button id="miss">Report a missed mistake</button>
@@ -83,6 +84,8 @@ var margReady = window.Office && Office.onReady ? Office.onReady() : null;
 <section id="settings" role="tabpanel" aria-labelledby="t-settings" hidden>
   <label>Document type <select id="doc"><option value="article">Research article</option><option value="review">Review article</option><option value="grant">Grant proposal</option><option value="reply">Reply to reviewers</option></select></label>
   <label class="tick"><input type="checkbox" id="track"> Record fixes as tracked changes</label>
+  <label class="tick"><input type="checkbox" id="show"> Show suggestions in the document</label>
+  <small>The marks are only on your screen. They are not saved in the file and do not print.</small>
   <h2>Gemini</h2>
   <p>Get a key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. It is saved only on this computer. Without one, everything marked “with Gemini” stays off.</p>
   <label>API key <input type="password" id="key" autocomplete="off" spellcheck="false"></label>

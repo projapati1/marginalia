@@ -40,3 +40,4 @@ details{margin:0 0 12px}summary{cursor:pointer;color:var(--violet)}
 #page header{max-width:720px;margin:0 auto 16px}#page h1{font-size:24px;margin:0 0 4px}
 #paper{max-width:720px;margin:0 auto;background:#fff;padding:clamp(20px,5vw,56px);font:17px/1.65 "Times New Roman",Times,serif;color:#111;box-shadow:0 2px 12px #0002}#paper p{color:inherit;margin:0 0 14px}
 ::highlight(m-Spelling){text-decoration:underline wavy #c62828}::highlight(m-Grammar){text-decoration:underline wavy #1d5fbf}::highlight(m-Clarity){text-decoration:underline #1b7f4b 2px}::highlight(m-Tone),::highlight(m-Stockphrase){text-decoration:underline #7a52c7 2px}::highlight(m-Science){text-decoration:underline #a3195b 2px}
+#here{background:var(--wash);border-radius:6px;padding:8px 12px 2px;margin-bottom:10px}#here h2{margin:0;font-size:13px}#here .item{border-top:0;padding-top:6px}

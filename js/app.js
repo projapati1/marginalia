@@ -10,7 +10,7 @@ const $ = id => document.getElementById(id);
 const h = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
 const KINDS = ['Spelling', 'Grammar', 'Clarity', 'Tone', 'Science', 'Stock phrase'];
 const store = { get(k, d) { try { const v = localStorage.getItem('marginalia.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem('marginalia.' + k, JSON.stringify(v)); } catch {} } };
-const set = Object.assign({ doc: 'article', track: true, key: '', plan: 'free', model: '', models: [], auto: false, record: true, adapt: true, first: true, teach: false }, store.get('settings', {}));
+const set = Object.assign({ doc: 'article', track: true, key: '', plan: 'free', model: '', models: [], auto: false, record: true, adapt: true, first: true, teach: false, show: true }, store.get('settings', {}));
 const save = () => store.set('settings', set);
 let dict = store.get('dictionary', []), ignored = new Set(store.get('ignored', []));
 let doc, order = [], filter = '', shown = 60, skipFrom = null, busy = false;
@@ -105,8 +105,29 @@ async function check(paras, force) {
     if (texts.get(p.id) !== p.text) continue;      // edited while we were checking
     const had = (lints.get(p.id) || []).length;
     lints.set(p.id, l);
-    if (l.length || had) await doc.mark(p.id, l);
+    if (l.length || had) { toMark.set(p.id, l); drainMarks(); }
   }
+}
+// Suggestions are shown in the document in the background, so a long paper does not hold up the panel.
+const toMark = new Map(); let marking = null;
+function drainMarks() {
+  if (!set.show) return toMark.clear();
+  return marking = marking || (async () => {
+    while (toMark.size && set.show) {
+      if (busy) { await new Promise(r => setTimeout(r, 150)); continue; }
+      const [id, l] = toMark.entries().next().value; toMark.delete(id);
+      if (!texts.has(id)) continue;
+      const was = doc.marks;
+      if (!await doc.mark(id, l, texts.get(id))) for (const i of order) if ((lints.get(i) || []).length) toMark.set(i, lints.get(i));
+      if (was && !doc.marks) summary();
+    }
+    toMark.clear();
+  })().catch(e => console.error(e)).finally(() => { marking = null; if (toMark.size) drainMarks(); });
+}
+async function showMarks(on) {
+  set.show = on; save(); toMark.clear(); await marking; await doc.unmark();
+  if (on) for (const id of order) if ((lints.get(id) || []).length) toMark.set(id, lints.get(id));
+  drainMarks(); summary();
 }
 async function checkAll(force) {
   const all = await doc.all();
@@ -117,7 +138,7 @@ async function checkAll(force) {
 }
 function summary() {
   const n = order.reduce((s, id) => s + (lints.get(id) || []).length, 0), w = order.reduce((s, id) => s + words(texts.get(id) || ''), 0);
-  say(`${n} suggestion${n === 1 ? '' : 's'} in ${w.toLocaleString('en-US')} words.` + (harperOK ? '' : harperLoading ? ' Still loading the grammar engine, so more may appear.' : ' The grammar engine did not load, so only the academic rules are running.') + (doc.marks ? '' : ' ' + doc.markProblem));
+  say(`${n} suggestion${n === 1 ? '' : 's'} in ${w.toLocaleString('en-US')} words.` + (harperOK ? '' : harperLoading ? ' Still loading the grammar engine, so more may appear.' : ' The grammar engine did not load, so only the academic rules are running.') + (doc.marks || !set.show ? '' : ' ' + doc.markProblem));
 }
 const pending = new Set(); let timer, autoTimer; const autoIds = new Set();
 function changed(ids) {
@@ -148,7 +169,15 @@ function draw() {
   const nh = order.reduce((s, id) => s + (lints.has(id) && hiddenIn.get(id) || 0), 0); $('hid').hidden = !nh; $('hid').firstElementChild.textContent = `${nh} hidden, because you usually ignore ${nh === 1 ? 'this type' : 'these types'}.`;
   $('list').replaceChildren(...list.slice(0, shown).map(card));
   if (list.length > shown) $('list').append(h('button', { textContent: `Show ${Math.min(60, list.length - shown)} more`, onclick: () => { shown += 60; draw(); } }));
+  drawHere();
   if (!all.length && order.length) $('list').append(h('p', { textContent: 'Nothing to fix. New problems appear here as you write.' }));
+}
+// Put the cursor in a marked word and its suggestion comes to the top of the panel.
+let here = null, moveTimer;
+const moved = () => { clearTimeout(moveTimer); moveTimer = setTimeout(async () => { if (busy || $('check').hidden) return; try { here = await doc.cursor(); drawHere(); } catch (e) { console.error(e); } }, 250); };
+function drawHere() {
+  const l = here && (lints.get(here.id) || []).find(l => l.start <= here.at && here.at <= l.start + l.original.length);
+  $('here').hidden = !l; $('here').replaceChildren(...(l ? [h('h2', { textContent: 'At your cursor' }), card({ ...l, id: here.id })] : []));
 }
 // One of your five most common types, seen at least five times.
 let top5 = new Set(); const isOften = l => top5.has(l.group) ? often[l.group] : 0;
@@ -329,7 +358,7 @@ function tab(k) { if (k === 'habits') drawHabits();  for (const t in TABS) { $('
 Object.keys(TABS).forEach((k, i, a) => { $('t-' + k).onclick = () => tab(k); $('t-' + k).onkeydown = e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (d) { const n = a[(i + d + a.length) % a.length]; tab(n); $('t-' + n).focus(); } }; });
 const drawTeach = () => { $('teach-text').textContent = H.styleNotes(rec) || 'Nothing yet. This fills in as you accept fixes and rewrites.'; };
 function drawSettings() {
-  $('doc').value = set.doc; $('track').checked = set.track; $('key').value = set.key; $('plan').value = set.plan; $('auto').checked = set.auto; $('dict').value = dict.join('\n');
+  $('doc').value = set.doc; $('track').checked = set.track; $('show').checked = set.show; $('key').value = set.key; $('plan').value = set.plan; $('auto').checked = set.auto; $('dict').value = dict.join('\n');
   $('plan-note').textContent = set.plan === 'free' ? 'Google may use text sent with a free key to improve its products. Keep unpublished papers, grants and other people’s manuscripts out of it.' : 'Google says it does not use text sent with a paid key to improve its products. Usage is billed to your Google account.';
   $('model-row').hidden = !set.models.length; $('model').replaceChildren(...set.models.map(m => h('option', { value: m.id, textContent: m.name, selected: m.id === set.model })));
   $('adapt').checked = set.adapt; $('first').checked = set.first; $('teach').checked = set.teach;
@@ -340,6 +369,7 @@ function drawSettings() {
 }
 $('doc').onchange = e => { set.doc = e.target.value; save(); };
 $('track').onchange = e => { set.track = e.target.checked; save(); };
+$('show').onchange = e => showMarks(e.target.checked).catch(fail);
 $('plan').onchange = e => { set.plan = e.target.value; save(); drawSettings(); };
 $('model').onchange = e => { set.model = e.target.value; save(); };
 $('auto').onchange = e => { set.auto = e.target.checked; save(); say(set.auto ? 'Finished paragraphs will be sent to Google.' + notice() : 'Automatic Gemini checks are off.'); };
@@ -373,7 +403,7 @@ async function start(inWord) {
   // The grammar engine is a 20 MB download the first time, so show the quick checks before it arrives.
   say('Checking your document…');
   const engine = startHarper().catch(e => console.error(e)).then(() => { harperLoading = false; });
-  await work(async () => { await checkAll(); await doc.watch({ changed, popup }); });
+  await work(async () => { try { await doc.unmark(); } catch (e) { console.error(e); } await checkAll(); await doc.watch({ changed, popup, moved }); });
   await engine;
   while (busy) await new Promise(r => setTimeout(r, 300));
   await work(() => checkAll(true));
